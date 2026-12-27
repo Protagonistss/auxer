@@ -1,8 +1,16 @@
 import { rectFromPoints } from '../math/rect'
 import { screenToWorld } from '../math/viewport'
 import type { FlowStore, Hover } from '../store'
-import type { EdgeEndpoint, Point, Rect, Size, Viewport } from '../types'
+import type { EdgeEndpoint, FlowNode, Point, Rect, Size, Viewport } from '../types'
+import { FlowClipboard } from './clipboard'
 import { hitTest } from './hitTest'
+import {
+  computeResizedRect,
+  cursorForResizeHandle,
+  hitTestResizeHandle,
+  type ResizeHandle
+} from './resize'
+import { computeSnap, type AlignmentGuide } from './snap'
 
 /** A pointer event stripped of everything DOM-specific. `x`/`y` are relative to the canvas. */
 export interface PointerInfo {
@@ -35,36 +43,79 @@ export interface KeyInfo {
   altKey: boolean
 }
 
+export type EditTarget = { kind: 'node'; id: string } | { kind: 'edge'; id: string }
+
 export interface ControllerHost {
   store: FlowStore
   /** Current size of the canvas in CSS pixels. */
   getSize(): Size
   /** Ask for a repaint because the interaction state changed. */
   requestRender(): void
+  /** Invoked on double-click of a node or edge so the UI host can open an inline label editor. */
+  onEditRequest?(target: EditTarget): void
 }
 
 export interface ControllerOptions {
   /** Drag the background to pan (the default). Shift-drag still rubber-band selects. */
   panOnDrag?: boolean
+  /** When `true`, panning, zooming, hover and selection still work, while edits are blocked. */
+  readonly?: boolean
+  /** Enable smart alignment snapping & visual guide lines while dragging. Defaults to `true`. */
+  snap?: boolean
+  /** Optional world-unit grid snap size applied when no neighbor alignment hits. Defaults to `0`. */
+  gridSize?: number
+  /** Shared clipboard instance. Defaults to a per-controller clipboard. */
+  clipboard?: FlowClipboard
 }
 
 export type Tool = 'select' | 'hand'
-export type InteractionMode = 'idle' | 'panning' | 'dragging' | 'marquee' | 'connecting'
-export type Cursor = 'default' | 'move' | 'grab' | 'grabbing' | 'crosshair'
+export type InteractionMode =
+  | 'idle'
+  | 'panning'
+  | 'dragging'
+  | 'resizing'
+  | 'marquee'
+  | 'connecting'
+export type Cursor =
+  | 'default'
+  | 'move'
+  | 'grab'
+  | 'grabbing'
+  | 'crosshair'
+  | 'nwse-resize'
+  | 'nesw-resize'
+  | 'ns-resize'
+  | 'ew-resize'
 
-/** Things that are drawn while a gesture is in progress. `marquee` is in screen coordinates. */
+/** Things drawn while a gesture is in progress. `marquee` is screen space; `guides` are world space. */
 export interface Overlay {
   connecting: { from: Point; to: Point } | null
   marquee: Rect | null
+  guides?: readonly AlignmentGuide[]
 }
 
 export interface DragState {
   start: Point
   origins: Map<string, Point>
+  originBounds: Rect
+  ids: ReadonlySet<string>
+  moved: boolean
+}
+
+interface ResizeState {
+  nodeId: string
+  handle: ResizeHandle
+  start: Point
+  origin: Rect
+  ids: ReadonlySet<string>
   moved: boolean
 }
 
 const ZOOM_PER_PIXEL = 0.0015
+const RESIZE_MIN_ZOOM = 0.45
+const MAX_SNAP_SELECTION = 32
+const EMPTY_DRAG_IDS: ReadonlySet<string> = new Set()
+const EMPTY_GUIDES: readonly AlignmentGuide[] = []
 
 /**
  * Turns pointer, wheel and keyboard input into store mutations. It holds no DOM references and
@@ -72,25 +123,46 @@ const ZOOM_PER_PIXEL = 0.0015
  */
 export class FlowController {
   readonly store: FlowStore
+  readonly clipboard: FlowClipboard
   mode: InteractionMode = 'idle'
   tool: Tool = 'select'
   cursor: Cursor = 'default'
+  readonly: boolean
+  snap: boolean
+  gridSize: number
 
   readonly #host: ControllerHost
   readonly #panOnDrag: boolean
   readonly #listeners = new Set<() => void>()
+  readonly #dragPositions: [string, Point][] = []
   #spaceHeld = false
   #pointer: Point | null = null
+  #hoverResize: ResizeHandle | null = null
   #pan: { start: Point; viewport: Viewport } | null = null
   #drag: DragState | null = null
+  #resize: ResizeState | null = null
+  #guides: readonly AlignmentGuide[] = EMPTY_GUIDES
   #marquee: { start: Point; base: Set<string> } | null = null
   #marqueeRect: Rect | null = null
   #connecting: { from: EdgeEndpoint; to: Point } | null = null
 
-  constructor(host: ControllerHost, { panOnDrag = true }: ControllerOptions = {}) {
+  constructor(
+    host: ControllerHost,
+    {
+      panOnDrag = true,
+      readonly = false,
+      snap = true,
+      gridSize = 0,
+      clipboard
+    }: ControllerOptions = {}
+  ) {
     this.#host = host
     this.store = host.store
+    this.clipboard = clipboard ?? new FlowClipboard()
     this.#panOnDrag = panOnDrag
+    this.readonly = readonly
+    this.snap = snap
+    this.gridSize = gridSize
   }
 
   /* ------------------------------------------------------------------------------------------------
@@ -105,8 +177,16 @@ export class FlowController {
             to: this.#connecting.to
           }
         : null,
-      marquee: this.#marqueeRect
+      marquee: this.#marqueeRect,
+      guides: this.#guides
     }
+  }
+
+  /** Node ids currently being dragged or resized, used by layered renderers to split static/dynamic layers. */
+  get draggingIds(): ReadonlySet<string> {
+    if (this.#drag) return this.#drag.ids
+    if (this.#resize) return this.#resize.ids
+    return EMPTY_DRAG_IDS
   }
 
   subscribe(listener: () => void): () => void {
@@ -120,6 +200,24 @@ export class FlowController {
     this.tool = tool
     this.#refreshCursor()
     this.#changed()
+  }
+
+  setReadonly(readonly: boolean): void {
+    if (this.readonly === readonly) return
+    if (
+      readonly &&
+      (this.mode === 'dragging' || this.mode === 'resizing' || this.mode === 'connecting')
+    ) {
+      this.cancelGesture()
+    }
+    this.readonly = readonly
+    this.#hoverResize = null
+    this.#refreshCursor()
+    this.#changed()
+  }
+
+  setSnap(snap: boolean): void {
+    this.snap = snap
   }
 
   /* ------------------------------------------------------------------------------------------------
@@ -137,9 +235,23 @@ export class FlowController {
     if (event.button !== 0) return
 
     const world = screenToWorld(this.store.viewport, pointer)
+
+    // Check resize handles on a single selected node first so corner handles win over ports/body.
+    if (!this.readonly) {
+      const resizable = this.#singleResizableNode()
+      if (resizable) {
+        const handle = hitTestResizeHandle(resizable, world, this.store.viewport.zoom)
+        if (handle) {
+          this.#startResize(resizable, handle, world)
+          return
+        }
+      }
+    }
+
     const hit = hitTest(this.store, world, this.store.viewport.zoom)
 
     if (hit?.kind === 'port') {
+      if (this.readonly) return
       this.#connecting = { from: { node: hit.node, port: hit.port }, to: world }
       this.#setMode('connecting')
       return
@@ -147,10 +259,15 @@ export class FlowController {
 
     if (hit?.kind === 'node' || hit?.kind === 'edge') {
       const id = hit.id
-      if (event.shiftKey) this.store.toggleInSelection(id)
-      else if (!this.store.selection.has(id)) this.store.setSelection([id])
+      const selectable = hit.kind === 'edge' || this.store.getNode(id)?.selectable !== false
+      if (selectable) {
+        if (event.shiftKey) this.store.toggleInSelection(id)
+        else if (!this.store.selection.has(id)) this.store.setSelection([id])
+      }
 
-      if (hit.kind === 'node' && this.store.selection.has(id)) this.#startDrag(world)
+      if (!this.readonly && hit.kind === 'node' && this.store.selection.has(id)) {
+        this.#startDrag(world)
+      }
       return
     }
 
@@ -175,15 +292,51 @@ export class FlowController {
       case 'dragging':
         if (this.#drag) {
           const world = screenToWorld(this.store.viewport, pointer)
-          const dx = world.x - this.#drag.start.x
-          const dy = world.y - this.#drag.start.y
+          let dx = world.x - this.#drag.start.x
+          let dy = world.y - this.#drag.start.y
           if (dx !== 0 || dy !== 0 || this.#drag.moved) {
             this.#drag.moved = true
-            this.store.setNodePositions(
-              [...this.#drag.origins].map(
-                ([id, origin]) => [id, { x: origin.x + dx, y: origin.y + dy }] as const
-              )
-            )
+
+            // Alt temporarily disables alignment snapping (standard design-tool convention).
+            if (this.snap && !event.altKey && this.#drag.ids.size <= MAX_SNAP_SELECTION) {
+              const candidateBox: Rect = {
+                x: this.#drag.originBounds.x + dx,
+                y: this.#drag.originBounds.y + dy,
+                width: this.#drag.originBounds.width,
+                height: this.#drag.originBounds.height
+              }
+              const snapped = computeSnap(this.store, this.#drag.ids, candidateBox, {
+                zoom: this.store.viewport.zoom,
+                gridSize: this.gridSize
+              })
+              dx += snapped.dx
+              dy += snapped.dy
+              this.#guides = snapped.guides
+            } else {
+              this.#guides = EMPTY_GUIDES
+            }
+
+            this.#dragPositions.length = 0
+            for (const [id, origin] of this.#drag.origins) {
+              this.#dragPositions.push([id, { x: origin.x + dx, y: origin.y + dy }])
+            }
+            this.store.setNodePositions(this.#dragPositions)
+          }
+        }
+        return
+      case 'resizing':
+        if (this.#resize) {
+          const world = screenToWorld(this.store.viewport, pointer)
+          const dx = world.x - this.#resize.start.x
+          const dy = world.y - this.#resize.start.y
+          if (dx !== 0 || dy !== 0 || this.#resize.moved) {
+            this.#resize.moved = true
+            const next = computeResizedRect(this.#resize.origin, this.#resize.handle, dx, dy)
+            this.store.updateNode(this.#resize.nodeId, {
+              position: { x: next.x, y: next.y },
+              width: next.width,
+              height: next.height
+            })
           }
         }
         return
@@ -207,6 +360,13 @@ export class FlowController {
         if (this.#drag?.moved) this.store.commit()
         else this.store.cancel()
         this.#drag = null
+        this.#dragPositions.length = 0
+        this.#guides = EMPTY_GUIDES
+        break
+      case 'resizing':
+        if (this.#resize?.moved) this.store.commit()
+        else this.store.cancel()
+        this.#resize = null
         break
       case 'connecting': {
         const connecting = this.#connecting
@@ -232,11 +392,25 @@ export class FlowController {
     this.#setMode('idle')
   }
 
+  /** Trigger an inline edit request on the node or edge under the double-click point. */
+  doubleClick(event: PointerInfo): void {
+    if (this.readonly || !this.#host.onEditRequest) return
+    const world = screenToWorld(this.store.viewport, { x: event.x, y: event.y })
+    const hit = hitTest(this.store, world, this.store.viewport.zoom)
+    if (hit?.kind === 'node') this.#host.onEditRequest({ kind: 'node', id: hit.id })
+    else if (hit?.kind === 'edge') this.#host.onEditRequest({ kind: 'edge', id: hit.id })
+  }
+
   /** The gesture was interrupted (pointercancel, the window lost focus, Escape). */
   cancelGesture(): void {
     if (this.mode === 'dragging') {
       this.store.cancel()
       this.#drag = null
+      this.#dragPositions.length = 0
+      this.#guides = EMPTY_GUIDES
+    } else if (this.mode === 'resizing') {
+      this.store.cancel()
+      this.#resize = null
     }
     this.#pan = null
     this.#connecting = null
@@ -274,6 +448,24 @@ export class FlowController {
       else this.cancelGesture()
       return true
     }
+    if (primary && event.code === 'KeyA') {
+      this.store.selectAll()
+      return true
+    }
+    if (primary && event.code === 'KeyC') {
+      this.copySelection()
+      return true
+    }
+    if (this.readonly) return false
+
+    if (primary && event.code === 'KeyV') {
+      this.paste()
+      return true
+    }
+    if (primary && event.code === 'KeyD') {
+      this.duplicateSelection()
+      return true
+    }
     if (event.key === 'Delete' || event.key === 'Backspace') {
       this.store.deleteSelection()
       return true
@@ -285,10 +477,6 @@ export class FlowController {
     }
     if (primary && event.code === 'KeyY') {
       this.store.redo()
-      return true
-    }
-    if (primary && event.code === 'KeyA') {
-      this.store.selectAll()
       return true
     }
     return false
@@ -315,6 +503,20 @@ export class FlowController {
     this.store.fitView(this.#host.getSize(), 64)
   }
 
+  copySelection(): boolean {
+    return this.clipboard.copySelection(this.store) !== null
+  }
+
+  paste(): string[] {
+    if (this.readonly) return []
+    return this.clipboard.paste(this.store)
+  }
+
+  duplicateSelection(): string[] {
+    if (this.readonly) return []
+    return this.clipboard.duplicateSelection(this.store)
+  }
+
   /** Add a node of the given type in the middle of the view and select it. Returns its id. */
   addNodeAtCenter(type: string): string {
     const size = this.#host.getSize()
@@ -328,20 +530,63 @@ export class FlowController {
    * Gestures
    * --------------------------------------------------------------------------------------------- */
 
+  #singleResizableNode(): FlowNode | null {
+    if (this.store.selection.size !== 1 || this.store.viewport.zoom < RESIZE_MIN_ZOOM) return null
+    for (const id of this.store.selection) {
+      const node = this.store.getNode(id)
+      if (node && node.resizable !== false) return node
+    }
+    return null
+  }
+
   #startPan(pointer: Point): void {
     this.#pan = { start: pointer, viewport: { ...this.store.viewport } }
     this.#setMode('panning')
   }
 
   #startDrag(world: Point): void {
-    this.store.begin()
     const origins = new Map<string, Point>()
+    const ids = new Set<string>()
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+
     for (const id of this.store.selection) {
       const node = this.store.getNode(id)
-      if (node) origins.set(id, { ...node.position })
+      if (node && node.draggable !== false) {
+        origins.set(id, { ...node.position })
+        ids.add(id)
+        if (node.position.x < minX) minX = node.position.x
+        if (node.position.y < minY) minY = node.position.y
+        if (node.position.x + node.width > maxX) maxX = node.position.x + node.width
+        if (node.position.y + node.height > maxY) maxY = node.position.y + node.height
+      }
     }
-    this.#drag = { start: world, origins, moved: false }
+    if (origins.size === 0) return
+
+    this.store.begin()
+    this.#drag = {
+      start: world,
+      origins,
+      originBounds: { x: minX, y: minY, width: maxX - minX, height: maxY - minY },
+      ids,
+      moved: false
+    }
     this.#setMode('dragging')
+  }
+
+  #startResize(node: FlowNode, handle: ResizeHandle, world: Point): void {
+    this.store.begin()
+    this.#resize = {
+      nodeId: node.id,
+      handle,
+      start: world,
+      origin: { x: node.position.x, y: node.position.y, width: node.width, height: node.height },
+      ids: new Set([node.id]),
+      moved: false
+    }
+    this.#setMode('resizing')
   }
 
   #startMarquee(pointer: Point, additive: boolean): void {
@@ -364,15 +609,37 @@ export class FlowController {
       height: rect.height / zoom
     }
     const ids = new Set(this.#marquee.base)
-    for (const node of this.store.queryNodes(world)) ids.add(node.id)
+    for (const node of this.store.queryNodes(world)) {
+      if (node.selectable !== false) ids.add(node.id)
+    }
     this.store.setSelection(ids)
+    this.#changed()
   }
 
   #updateHover(pointer: Point): void {
     const world = screenToWorld(this.store.viewport, pointer)
-    this.store.setHover(hitTest(this.store, world, this.store.viewport.zoom))
+    const previousResize = this.#hoverResize
+    const resizable = !this.readonly ? this.#singleResizableNode() : null
+    this.#hoverResize = resizable
+      ? hitTestResizeHandle(resizable, world, this.store.viewport.zoom)
+      : null
+
+    const previousHover = this.store.hover
+    if (this.#hoverResize) {
+      this.store.setHover(null)
+    } else {
+      this.store.setHover(hitTest(this.store, world, this.store.viewport.zoom))
+    }
+
+    const previousCursor = this.cursor
     this.#refreshCursor()
-    this.#changed()
+    if (
+      this.store.hover !== previousHover ||
+      this.#hoverResize !== previousResize ||
+      this.cursor !== previousCursor
+    ) {
+      this.#changed()
+    }
   }
 
   #setMode(mode: InteractionMode): void {
@@ -383,6 +650,14 @@ export class FlowController {
   }
 
   #refreshCursor(): void {
+    if (this.mode === 'resizing' && this.#resize) {
+      this.cursor = cursorForResizeHandle(this.#resize.handle)
+      return
+    }
+    if (this.mode === 'idle' && this.#hoverResize) {
+      this.cursor = cursorForResizeHandle(this.#hoverResize)
+      return
+    }
     const hover: Hover = this.store.hover
     this.cursor =
       this.mode === 'panning' || this.#spaceHeld
@@ -395,9 +670,9 @@ export class FlowController {
             ? 'crosshair'
             : this.tool === 'hand'
               ? 'grab'
-              : hover?.kind === 'port'
+              : !this.readonly && hover?.kind === 'port'
                 ? 'crosshair'
-                : hover?.kind === 'node'
+                : !this.readonly && hover?.kind === 'node'
                   ? 'move'
                   : 'default'
   }

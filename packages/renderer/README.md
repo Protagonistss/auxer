@@ -1,24 +1,38 @@
 # @auxer/renderer
 
-Turns a `FlowFrame` from `@auxer/core` into pixels.
+Multi-backend rendering engines that turn a `FlowFrame` from `@auxer/core` into pixels or vector
+SVG.
 
 ```ts
-import { CanvasRenderer } from '@auxer/renderer'
+import { CanvasRenderer, SvgRenderer } from '@auxer/renderer'
 
-const renderer = new CanvasRenderer(canvas, { nodeTypes: store.nodeTypes })
-renderer.render(buildFrame(store, { size, dpr, overlay }))
+// High-throughput Canvas 2D backend (tens of thousands of nodes)
+const canvasRenderer = new CanvasRenderer(canvas, { nodeTypes: store.nodeTypes })
+canvasRenderer.render(buildFrame(store, { size, dpr, overlay }))
+canvasRenderer.dispose()
+
+// Accessible vector SVG backend (embedded diagrams & ARIA roles)
+const svgRenderer = new SvgRenderer(svg, { nodeTypes: store.nodeTypes })
+svgRenderer.render(buildFrame(store, { size, dpr, overlay }))
+svgRenderer.dispose()
 ```
 
-`FlowRenderer` is the interface (`resize`, `render`); `CanvasRenderer` is the Canvas 2D
-implementation. A WebGL implementation can be added without touching the engine.
+`FlowRenderer` defines the backend contract (`resize`, `render`, `dispose`).
 
-## What the Canvas 2D renderer does for speed
+## Canvas 2D Pipeline
 
-- Draws through a transform on the context, so nothing is converted to screen coordinates by hand.
-- Strokes all idle edges with a single path and a single `stroke()` call.
-- Groups nodes by type to switch the fill style once per group instead of once per node.
-- Adapts the grid step to the zoom level, so it never draws thousands of lines when zoomed out.
-- Skips labels, ports and arrowhead-sized details once they would be too small on screen.
-- Does not allocate per frame: the groups are reused between frames.
+1. **Static layer cache** (`StaticLayerCache`): offscreen backing canvas for the grid, idle edges
+   and idle nodes, blitted in a single `drawImage` during hover, marquee, focus and node drags.
+2. **Zoom & density edge LOD**: attenuates background edge opacity/width at wide overview zooms and
+   simplifies rounded shapes below screen-pixel thresholds.
+3. **Focus neighborhood & overpass casing**: dims unrelated elements in O(1) and draws highlighted
+   incident paths with a background-colored bridge halo, rounded corners (`arcTo`), arrowheads,
+   junction dots and multi-line edge labels.
+4. **Editor chrome**: 8-point resize handles on single-selected nodes and smart alignment guide
+   lines.
 
-The theme is `defaultTheme` plus whatever you pass as `theme`.
+## Vector SVG Backend
+
+- Reconciles keyed `<g>` element pools against the viewport-culled `FlowFrame`.
+- Emits semantic ARIA attributes (`role="group"`, `role="button"`, `aria-label`, `data-node-id`,
+  `data-edge-id`) and crisp vector typography.

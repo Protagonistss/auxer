@@ -261,4 +261,20 @@ describe('FlowController', () => {
 
     expect(host.requestRender).toHaveBeenCalled()
   })
+
+  it('exposes draggingIds during a drag and respects readonly mode', () => {
+    const { store, controller, a } = setup()
+
+    controller.pointerDown(pointer(180, 132))
+    expect([...controller.draggingIds]).toEqual([a.id])
+    controller.pointerUp()
+    expect(controller.draggingIds.size).toBe(0)
+
+    controller.setReadonly(true)
+    controller.pointerDown(pointer(180, 132))
+    expect(controller.mode).toBe('idle')
+    expect([...store.selection]).toEqual([a.id])
+    expect(controller.keyDown(key('Delete'))).toBe(false)
+    expect(store.nodes.size).toBe(2)
+  })
 })

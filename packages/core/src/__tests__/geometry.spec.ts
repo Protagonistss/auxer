@@ -98,6 +98,21 @@ describe('computeEdgeGeometry', () => {
       }
     }
   })
+
+  it('separates orthogonal siblings into distinct lanes and supports bus routing', () => {
+    const src = anchor(100, 0, 'down')
+    const tgtA = anchor(300, 200, 'up')
+    const tgtB = anchor(350, 200, 'up')
+
+    const leftLane = computeEdgeGeometry('e1', 'orthogonal', src, tgtA, { laneOffset: -0.5 })
+    const rightLane = computeEdgeGeometry('e2', 'orthogonal', src, tgtB, { laneOffset: 0.5 })
+    expect(leftLane.points[1]?.y).not.toBe(rightLane.points[1]?.y)
+
+    const busA = computeEdgeGeometry('b1', 'bus', src, tgtA)
+    const busB = computeEdgeGeometry('b2', 'bus', src, tgtB)
+    expect(busA.kind).toBe('polyline')
+    expect(busA.points[1]?.y).toBe(busB.points[1]?.y)
+  })
 })
 
 describe('node geometry', () => {

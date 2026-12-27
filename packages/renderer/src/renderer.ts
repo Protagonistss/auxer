@@ -1,50 +1,54 @@
-import {
-  PORT_RADIUS,
-  worldToScreen,
-  type FlowFrame,
-  type FlowNode,
-  type NodeTypeRegistry,
-  type Point,
-  type Size,
-  type NodeShape
-} from '@auxer/core'
+import type { EdgeGeometry, FlowFrame, FlowNode, NodeTypeRegistry, Size } from '@auxer/core'
 
-import { niceStep } from './grid'
+import { StaticLayerCache } from './cache'
+import { drawEdgesLayer } from './layers/edges'
+import { drawGridLayer } from './layers/grid'
+import {
+  drawNodeHighlightsLayer,
+  drawNodesLayer,
+  drawPortsLayer,
+  drawResizeHandlesLayer
+} from './layers/nodes'
+import { drawOverlayLayer } from './layers/overlay'
+import { DETAIL_ZOOM, edgeVisualStyle, FOCUS_DIM_ALPHA } from './lod'
 import { defaultTheme, type CanvasTheme } from './theme'
 
-/** Anything that can draw a frame. The canvas implementation is one; a WebGL one can follow. */
+/** Backend-agnostic renderer contract. Canvas 2D is built in; SVG or WebGL backends implement the same interface. */
 export interface FlowRenderer {
   resize(size: Size, dpr: number): void
   render(frame: FlowFrame): void
+  dispose(): void
 }
 
 export interface CanvasRendererOptions {
   theme?: Partial<CanvasTheme>
-  /** Node definitions, needed for the shape of each node type. */
+  /** Node definitions, needed for the shape and ports of each node type. */
   nodeTypes: NodeTypeRegistry
 }
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
-const LABEL_SIZE = 13
-/** Labels are drawn once they are at least this many screen pixels tall. */
-const MIN_LABEL_PIXELS = 6
-/** Ports and arrowheads are skipped below this zoom level. */
-const DETAIL_ZOOM = 0.45
-const GRID_PIXELS = 20
-
 /**
- * Canvas 2D renderer. It draws in world coordinates through a transform on the context, so line
- * widths and font sizes are divided by the zoom to stay constant on screen.
+ * Layered Canvas 2D renderer pipeline:
+ * 1. Static cached scene (grid + idle edges & nodes) blitted via an offscreen canvas.
+ * 2. Focus scrim dimming unrelated items when inspecting a node/edge neighborhood.
+ * 3. Dynamic foreground (dragged subgraph or focused neighborhood with overpass edge casing).
+ * 4. Selection / hover outlines and port handles.
+ * 5. Screen-space gesture overlays (marquee rectangle & connection wire).
  */
 export class CanvasRenderer implements FlowRenderer {
   readonly canvas: HTMLCanvasElement
   readonly #ctx: CanvasRenderingContext2D
   readonly #theme: CanvasTheme
   readonly #nodeTypes: NodeTypeRegistry
+  readonly #staticCache = new StaticLayerCache()
+
   #size: Size = { width: 0, height: 0 }
   #dpr = 1
-  /** Nodes of one type, reused between frames to avoid allocating. */
+
+  /** Reused scratch buffers to keep per-frame GC allocation near zero. */
   #groups = new Map<string, FlowNode[]>()
+  #dynamicNodes: FlowNode[] = []
+  #dynamicEdges: EdgeGeometry[] = []
+  #activeEdges: EdgeGeometry[] = []
 
   constructor(canvas: HTMLCanvasElement, { theme, nodeTypes }: CanvasRendererOptions) {
     const ctx = canvas.getContext('2d', { alpha: false })
@@ -66,6 +70,15 @@ export class CanvasRenderer implements FlowRenderer {
     const height = Math.max(1, Math.round(size.height * dpr))
     if (this.canvas.width !== width) this.canvas.width = width
     if (this.canvas.height !== height) this.canvas.height = height
+    this.#staticCache.resize(width, height)
+  }
+
+  dispose(): void {
+    this.#groups.clear()
+    this.#dynamicNodes.length = 0
+    this.#dynamicEdges.length = 0
+    this.#activeEdges.length = 0
+    this.#staticCache.dispose()
   }
 
   render(frame: FlowFrame): void {
@@ -80,261 +93,159 @@ export class CanvasRenderer implements FlowRenderer {
     const ctx = this.#ctx
     const { zoom, x, y } = frame.viewport
     const scale = frame.dpr * zoom
+    const isDragging = frame.draggingIds.size > 0
+    const hasFocus = !isDragging && frame.focusedEdgeIds.size > 0
+
+    // Layer 0: Static scene (cached offscreen when available).
+    if (this.#staticCache.available) {
+      const staticCanvas = this.#staticCache.canvas as HTMLCanvasElement
+      const staticCtx = this.#staticCache.ctx as CanvasRenderingContext2D
+      if (!this.#staticCache.isValid(frame, isDragging)) {
+        this.#drawStaticScene(
+          staticCtx,
+          staticCanvas.width,
+          staticCanvas.height,
+          frame,
+          isDragging ? frame.draggingIds : null,
+          isDragging ? frame.draggingEdgeIds : null
+        )
+        this.#staticCache.commit(frame, isDragging)
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.drawImage(staticCanvas, 0, 0)
+    } else {
+      this.#drawStaticScene(ctx, this.canvas.width, this.canvas.height, frame, null, null)
+    }
+
+    // Layer 1: Focus scrim.
+    if (hasFocus) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.globalAlpha = FOCUS_DIM_ALPHA
+      ctx.fillStyle = this.#theme.background
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+      ctx.globalAlpha = 1
+    }
+
+    // Layer 2 & 3: World-space dynamic subgraph, highlights & ports.
+    ctx.setTransform(scale, 0, 0, scale, frame.dpr * x, frame.dpr * y)
+    if (this.#staticCache.available && isDragging) {
+      this.#drawSubgraph(ctx, frame, frame.draggingIds, frame.draggingEdgeIds, 1.8)
+    }
+    if (hasFocus) {
+      this.#drawSubgraph(ctx, frame, frame.focusedNodeIds, frame.focusedEdgeIds, 2.2)
+    } else {
+      this.#drawActiveEdges(ctx, frame)
+    }
+    drawNodeHighlightsLayer(ctx, frame, this.#nodeTypes, this.#theme)
+    if (zoom >= DETAIL_ZOOM) {
+      drawPortsLayer(ctx, frame, this.#nodeTypes, this.#theme)
+      drawResizeHandlesLayer(ctx, frame, this.#theme)
+    }
+
+    // Layer 4: Screen-space overlays.
+    const hasGuides = Boolean(frame.overlay.guides && frame.overlay.guides.length > 0)
+    if (frame.overlay.marquee || frame.overlay.connecting || hasGuides) {
+      ctx.setTransform(frame.dpr, 0, 0, frame.dpr, 0, 0)
+      drawOverlayLayer(ctx, frame, this.#theme)
+    }
+  }
+
+  #drawStaticScene(
+    ctx: CanvasRenderingContext2D,
+    pixelWidth: number,
+    pixelHeight: number,
+    frame: FlowFrame,
+    excludeNodes: ReadonlySet<string> | null,
+    excludeEdges: ReadonlySet<string> | null
+  ): void {
+    const { zoom, x, y } = frame.viewport
+    const scale = frame.dpr * zoom
 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = this.#theme.background
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    ctx.fillRect(0, 0, pixelWidth, pixelHeight)
 
-    // From here on everything is expressed in world coordinates.
     ctx.setTransform(scale, 0, 0, scale, frame.dpr * x, frame.dpr * y)
+    drawGridLayer(ctx, frame, this.#theme)
 
-    this.#drawGrid(ctx, frame)
-    this.#drawEdges(ctx, frame)
-    this.#drawNodes(ctx, frame)
-    if (zoom >= DETAIL_ZOOM) this.#drawPorts(ctx, frame)
-
-    // The overlay lives in screen coordinates.
-    ctx.setTransform(frame.dpr, 0, 0, frame.dpr, 0, 0)
-    this.#drawOverlay(ctx, frame)
+    const { alpha, width } = edgeVisualStyle(zoom, frame.edges.length)
+    drawEdgesLayer(ctx, frame.edges, {
+      zoom,
+      exclude: excludeEdges,
+      strokeStyle: this.#theme.edge,
+      screenLineWidth: width,
+      alpha,
+      casing: false,
+      theme: this.#theme
+    })
+    drawNodesLayer(ctx, frame.nodes, zoom, excludeNodes, this.#nodeTypes, this.#theme, this.#groups)
   }
 
-  #drawGrid(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
-    const step = niceStep(GRID_PIXELS / frame.viewport.zoom)
-    const world = {
-      left: -frame.viewport.x / frame.viewport.zoom,
-      top: -frame.viewport.y / frame.viewport.zoom,
-      width: frame.size.width / frame.viewport.zoom,
-      height: frame.size.height / frame.viewport.zoom
+  #drawSubgraph(
+    ctx: CanvasRenderingContext2D,
+    frame: FlowFrame,
+    nodeIds: ReadonlySet<string>,
+    edgeIds: ReadonlySet<string>,
+    edgeLineWidth: number
+  ): void {
+    const nodes = this.#dynamicNodes
+    const edges = this.#dynamicEdges
+    nodes.length = 0
+    edges.length = 0
+
+    for (let index = 0; index < frame.edges.length; index++) {
+      const edge = frame.edges[index] as EdgeGeometry
+      if (edgeIds.has(edge.id)) edges.push(edge)
     }
-    const firstX = Math.floor(world.left / step) * step
-    const firstY = Math.floor(world.top / step) * step
-    const right = world.left + world.width
-    const bottom = world.top + world.height
-
-    ctx.beginPath()
-    for (let gridX = firstX; gridX <= right; gridX += step) {
-      ctx.moveTo(gridX, world.top)
-      ctx.lineTo(gridX, bottom)
-    }
-    for (let gridY = firstY; gridY <= bottom; gridY += step) {
-      ctx.moveTo(world.left, gridY)
-      ctx.lineTo(right, gridY)
-    }
-    ctx.lineWidth = 1 / frame.viewport.zoom
-    ctx.strokeStyle = this.#theme.grid
-    ctx.stroke()
-  }
-
-  #drawEdges(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
-    const { zoom } = frame.viewport
-    const theme = this.#theme
-
-    // All idle edges share one stroke; the active ones are drawn again on top.
-    ctx.beginPath()
-    let hasActive = false
-    for (const edge of frame.edges) {
-      if (
-        frame.selection.has(edge.id) ||
-        (frame.hover?.kind === 'edge' && frame.hover.id === edge.id)
-      ) {
-        hasActive = true
-        continue
-      }
-      this.#traceEdge(ctx, edge)
-    }
-    ctx.lineWidth = 1.5 / zoom
-    ctx.strokeStyle = theme.edge
-    ctx.stroke()
-
-    if (!hasActive) return
-    ctx.beginPath()
-    for (const edge of frame.edges) {
-      if (
-        frame.selection.has(edge.id) ||
-        (frame.hover?.kind === 'edge' && frame.hover.id === edge.id)
-      )
-        this.#traceEdge(ctx, edge)
-    }
-    ctx.lineWidth = 2 / zoom
-    ctx.strokeStyle = theme.edgeActive
-    ctx.stroke()
-  }
-
-  #traceEdge(ctx: CanvasRenderingContext2D, edge: FlowFrame['edges'][number]): void {
-    ctx.moveTo(edge.start.x, edge.start.y)
-    if (edge.kind === 'bezier' && edge.control1 && edge.control2) {
-      ctx.bezierCurveTo(
-        edge.control1.x,
-        edge.control1.y,
-        edge.control2.x,
-        edge.control2.y,
-        edge.end.x,
-        edge.end.y
-      )
-    } else {
-      for (let index = 1; index < edge.points.length; index++)
-        ctx.lineTo(edge.points[index].x, edge.points[index].y)
-    }
-  }
-
-  #drawNodes(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
-    const { zoom } = frame.viewport
-    const theme = this.#theme
-
-    // Group by type so fill style is switched once per group instead of once per node.
-    for (const nodes of this.#groups.values()) nodes.length = 0
-    for (const node of frame.nodes) {
-      let nodes = this.#groups.get(node.type)
-      if (!nodes) this.#groups.set(node.type, (nodes = []))
-      nodes.push(node)
+    for (let index = 0; index < frame.nodes.length; index++) {
+      const node = frame.nodes[index] as FlowNode
+      if (nodeIds.has(node.id)) nodes.push(node)
     }
 
-    for (const [type, nodes] of this.#groups) {
-      if (nodes.length === 0) continue
-      const shape = this.#nodeTypes.get(type)?.shape ?? 'rect'
-
-      ctx.beginPath()
-      for (const node of nodes) this.#traceShape(ctx, node, shape)
-      ctx.fillStyle = theme.nodeFillByType[type] ?? theme.nodeFill
-      ctx.fill()
-      ctx.lineWidth = 1 / zoom
-      ctx.strokeStyle = theme.nodeStroke
-      ctx.stroke()
+    if (edges.length > 0) {
+      drawEdgesLayer(ctx, edges, {
+        zoom: frame.viewport.zoom,
+        exclude: null,
+        strokeStyle: this.#theme.edgeActive,
+        screenLineWidth: edgeLineWidth,
+        alpha: 1,
+        casing: true,
+        theme: this.#theme
+      })
     }
-
-    // Hover and selection outlines.
-    const hovered = frame.hover?.kind === 'node' ? frame.hover.id : null
-    ctx.beginPath()
-    for (const node of frame.nodes)
-      if (node.id === hovered) this.#traceShape(ctx, node, this.#shape(node))
-    ctx.lineWidth = 1.5 / zoom
-    ctx.strokeStyle = theme.nodeHover
-    ctx.stroke()
-
-    ctx.beginPath()
-    let hasSelection = false
-    for (const node of frame.nodes) {
-      if (frame.selection.has(node.id)) {
-        this.#traceShape(ctx, node, this.#shape(node))
-        hasSelection = true
-      }
-    }
-    if (hasSelection) {
-      ctx.lineWidth = 2 / zoom
-      ctx.strokeStyle = theme.selection
-      ctx.stroke()
-    }
-
-    if (LABEL_SIZE * zoom < MIN_LABEL_PIXELS) return
-    ctx.fillStyle = theme.label
-    ctx.font = `500 ${LABEL_SIZE}px ${FONT}`
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    for (const node of frame.nodes) {
-      ctx.fillText(
-        node.label,
-        node.position.x + node.width / 2,
-        node.position.y + node.height / 2,
-        node.width - 12
+    if (nodes.length > 0) {
+      drawNodesLayer(
+        ctx,
+        nodes,
+        frame.viewport.zoom,
+        null,
+        this.#nodeTypes,
+        this.#theme,
+        this.#groups
       )
     }
   }
 
-  #shape(node: FlowNode): NodeShape {
-    return this.#nodeTypes.get(node.type)?.shape ?? 'rect'
-  }
+  #drawActiveEdges(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
+    const hoveredEdge = frame.hover?.kind === 'edge' ? frame.hover.id : null
+    if (frame.selection.size === 0 && hoveredEdge === null) return
 
-  #traceShape(ctx: CanvasRenderingContext2D, node: FlowNode, shape: NodeShape): void {
-    const x = node.position.x
-    const y = node.position.y
-    const { width, height } = node
-    const right = x + width
-    const bottom = y + height
-    const centerX = x + width / 2
-    const centerY = y + height / 2
-
-    switch (shape) {
-      case 'diamond':
-        ctx.moveTo(centerX, y)
-        ctx.lineTo(right, centerY)
-        ctx.lineTo(centerX, bottom)
-        ctx.lineTo(x, centerY)
-        ctx.closePath()
-        return
-      case 'circle':
-        ctx.moveTo(centerX + Math.min(width, height) / 2, centerY)
-        ctx.arc(centerX, centerY, Math.min(width, height) / 2, 0, Math.PI * 2)
-        return
-      default:
-        ctx.roundRect(
-          x,
-          y,
-          width,
-          height,
-          shape === 'pill' ? height / 2 : shape === 'rounded' ? 8 : 0
-        )
+    const active = this.#activeEdges
+    active.length = 0
+    for (let index = 0; index < frame.edges.length; index++) {
+      const edge = frame.edges[index] as EdgeGeometry
+      if (edge.id === hoveredEdge || frame.selection.has(edge.id)) active.push(edge)
     }
-  }
+    if (active.length === 0) return
 
-  #drawPorts(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
-    const theme = this.#theme
-    const radius = PORT_RADIUS / frame.viewport.zoom
-    const hover = frame.hover
-    const hovered = !hover
-      ? null
-      : hover.kind === 'node'
-        ? hover.id
-        : hover.kind === 'port'
-          ? hover.node
-          : null
-
-    ctx.beginPath()
-    let any = false
-    for (const node of frame.nodes) {
-      if (node.id !== hovered && !frame.selection.has(node.id)) continue
-      for (const port of this.#nodeTypes.get(node.type)?.ports ?? []) {
-        const px = node.position.x + port.x * node.width
-        const py = node.position.y + port.y * node.height
-        ctx.moveTo(px + radius, py)
-        ctx.arc(px, py, radius, 0, Math.PI * 2)
-        any = true
-      }
-    }
-    if (!any) return
-    ctx.fillStyle = theme.port
-    ctx.fill()
-    ctx.lineWidth = 1.5 / frame.viewport.zoom
-    ctx.strokeStyle = theme.portStroke
-    ctx.stroke()
-  }
-
-  #drawOverlay(ctx: CanvasRenderingContext2D, frame: FlowFrame): void {
-    const theme = this.#theme
-
-    if (frame.overlay.marquee) {
-      const { x, y, width, height } = frame.overlay.marquee
-      ctx.fillStyle = theme.marqueeFill
-      ctx.fillRect(x, y, width, height)
-      ctx.lineWidth = 1
-      ctx.strokeStyle = theme.marquee
-      ctx.strokeRect(x, y, width, height)
-    }
-
-    if (frame.overlay.connecting) {
-      const from: Point = worldToScreen(frame.viewport, frame.overlay.connecting.from)
-      const to: Point = worldToScreen(frame.viewport, frame.overlay.connecting.to)
-      ctx.setLineDash([6, 4])
-      ctx.lineWidth = 2
-      ctx.strokeStyle = theme.selection
-      ctx.beginPath()
-      ctx.moveTo(from.x, from.y)
-      ctx.lineTo(to.x, to.y)
-      ctx.stroke()
-      ctx.setLineDash([])
-      ctx.beginPath()
-      ctx.arc(to.x, to.y, 4, 0, Math.PI * 2)
-      ctx.fillStyle = theme.selection
-      ctx.fill()
-    }
+    drawEdgesLayer(ctx, active, {
+      zoom: frame.viewport.zoom,
+      exclude: null,
+      strokeStyle: this.#theme.edgeActive,
+      screenLineWidth: 2,
+      alpha: 1,
+      casing: true,
+      theme: this.#theme
+    })
   }
 }

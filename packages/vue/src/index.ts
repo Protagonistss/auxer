@@ -1,6 +1,12 @@
-export { default as FlowCanvas, type CanvasStats } from './FlowCanvas.vue'
+export {
+  default as FlowCanvas,
+  type CanvasStats,
+  type RenderBackend,
+  type RendererFactory
+} from './FlowCanvas.vue'
 export { default as FlowEditor } from './FlowEditor.vue'
 export { default as FlowHud } from './FlowHud.vue'
+export { default as FlowMinimap } from './FlowMinimap.vue'
 export { default as FlowToolbar } from './FlowToolbar.vue'
 export { default as NodePalette } from './NodePalette.vue'
 export { default as NodePaletteItem } from './NodePaletteItem.vue'
@@ -17,19 +23,42 @@ export {
   useViewport
 } from './useFlow'
 
-export { FlowController, FlowStore, NodeTypeRegistry, defaultNodeTypes } from '@auxer/core'
+export {
+  EdgeRouterRegistry,
+  FlowClipboard,
+  FlowController,
+  FlowStore,
+  NodeTypeRegistry,
+  SpatialHashGrid,
+  defaultEdgeRouters,
+  defaultNodeTypes
+} from '@auxer/core'
 
 export type {
+  AlignmentGuide,
+  ApplyLayoutOptions,
+  BuiltInEdgeRouter,
+  ClipboardSnapshot,
   EdgeEndpoint,
+  EdgePatch,
+  EdgeRouteContext,
+  EdgeRouteOutput,
   EdgeRouter,
+  EdgeRouterFn,
+  EditTarget,
   FlowDocument,
   FlowEdge,
   FlowNode,
+  NodePatch,
   NodeShape,
   NodeTypeDefinition,
   Point,
   PortDefinition,
   Rect,
+  ResizeHandle,
   Size,
+  SpatialIndex,
   Viewport
 } from '@auxer/core'
+
+export type { CanvasTheme, FlowRenderer, SvgRendererOptions } from '@auxer/renderer'

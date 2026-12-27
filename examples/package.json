@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@auxer/core": "workspace:*",
+    "@auxer/layout": "workspace:*",
     "@auxer/vue": "workspace:*",
     "naive-ui": "catalog:",
     "vue": "catalog:"

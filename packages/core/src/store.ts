@@ -1,9 +1,10 @@
 import { computeEdgeGeometry, type EdgeGeometry, type PortAnchor } from './geometry/edge'
 import { nodeRect, portAnchor } from './geometry/node'
+import { EdgeRouterRegistry } from './geometry/routers'
 import { createId } from './id'
 import { fitViewport, panViewport, zoomViewport } from './math/viewport'
 import { NodeTypeRegistry } from './node-types'
-import { Quadtree } from './spatial/quadtree'
+import { SpatialHashGrid } from './spatial/grid'
 import type {
   EdgeEndpoint,
   EdgeRouter,
@@ -47,6 +48,10 @@ export interface NodeInput {
   label?: string
   width?: number
   height?: number
+  data?: Record<string, unknown>
+  draggable?: boolean
+  selectable?: boolean
+  resizable?: boolean
   /** Defaults to a generated id. Pass one to restore a node exactly. */
   id?: string
 }
@@ -55,14 +60,48 @@ export interface EdgeInput {
   source: EdgeEndpoint
   target: EdgeEndpoint
   router?: EdgeRouter
+  label?: string
+  labelLines?: readonly string[]
+  waypoints?: readonly Point[]
+  junction?: Point
+  groupId?: string
+  cornerRadius?: number
+  data?: Record<string, unknown>
   /** Defaults to a generated id. Pass one to restore an edge exactly. */
   id?: string
 }
 
-export type NodePatch = Partial<Pick<FlowNode, 'label' | 'position' | 'width' | 'height'>>
+export type NodePatch = Partial<
+  Pick<
+    FlowNode,
+    'label' | 'position' | 'width' | 'height' | 'data' | 'draggable' | 'selectable' | 'resizable'
+  >
+>
+
+export type EdgePatch = Partial<
+  Pick<
+    FlowEdge,
+    | 'router'
+    | 'label'
+    | 'labelLines'
+    | 'waypoints'
+    | 'junction'
+    | 'groupId'
+    | 'cornerRadius'
+    | 'data'
+  >
+>
+
+export interface ApplyLayoutOptions {
+  waypoints?: Iterable<readonly [edgeId: string, points: readonly Point[] | undefined]>
+  junctions?: Iterable<readonly [edgeId: string, point: Point | undefined]>
+  /** Whether the layout update should be recorded in the undo stack. Defaults to `true`. */
+  recordHistory?: boolean
+}
 
 export interface FlowStoreOptions {
   nodeTypes?: NodeTypeRegistry
+  edgeRouters?: EdgeRouterRegistry
   historyLimit?: number
   viewport?: Viewport
 }
@@ -89,11 +128,50 @@ const CHANGE_ORDER: readonly ChangeType[] = [
   'hover'
 ]
 
-/** The world is unbounded in principle; the index covers a generous fixed area. */
-const WORLD: Rect = { x: -1_000_000, y: -1_000_000, width: 2_000_000, height: 2_000_000 }
-
 const sameEndpoints = (a: EdgeEndpoint, b: EdgeEndpoint): boolean =>
   a.node === b.node && a.port === b.port
+
+const clonePoints = (points: readonly Point[] | undefined): Point[] | undefined =>
+  points ? points.map((point) => ({ x: point.x, y: point.y })) : undefined
+
+const cloneData = (
+  data: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined => (data ? { ...data } : undefined)
+
+const cloneEdgeInput = (edge: FlowEdge): EdgeInput => {
+  const copy: EdgeInput = {
+    id: edge.id,
+    source: { ...edge.source },
+    target: { ...edge.target },
+    router: edge.router
+  }
+  if (edge.label !== undefined) copy.label = edge.label
+  if (edge.labelLines !== undefined) copy.labelLines = [...edge.labelLines]
+  if (edge.waypoints !== undefined) copy.waypoints = clonePoints(edge.waypoints)
+  if (edge.junction !== undefined) copy.junction = { ...edge.junction }
+  if (edge.groupId !== undefined) copy.groupId = edge.groupId
+  if (edge.cornerRadius !== undefined) copy.cornerRadius = edge.cornerRadius
+  if (edge.data !== undefined) copy.data = cloneData(edge.data)
+  return copy
+}
+
+const samePoints = (a: readonly Point[] | undefined, b: readonly Point[] | undefined): boolean => {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) {
+    if (a[index]?.x !== b[index]?.x || a[index]?.y !== b[index]?.y) return false
+  }
+  return true
+}
+
+const sameLines = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) {
+    if (a[index] !== b[index]) return false
+  }
+  return true
+}
 
 /**
  * The single source of truth of a diagram. It knows nothing about rendering or the DOM, so it can
@@ -108,6 +186,7 @@ export class FlowStore {
   /** Ids of the selected nodes and edges. Selection is never part of the history. */
   readonly selection = new Set<string>()
   readonly nodeTypes: NodeTypeRegistry
+  readonly edgeRouters: EdgeRouterRegistry
   viewport: Viewport
   hover: Hover = null
 
@@ -117,17 +196,43 @@ export class FlowStore {
   #depth = 0
   #tx: Transaction | null = null
   #listeners = new Set<Listener>()
-  #index = new Quadtree(WORLD)
-  #indexDirty = false
+  #nodeIndex = new SpatialHashGrid({ cellSize: 256 })
+  #edgeIndex = new SpatialHashGrid({ cellSize: 512 })
+  #queryIds: string[] = []
   #contentBounds: Rect | null = null
-  #geometryVersion = 0
-  #edgeGeometry = new Map<string, { version: number; geometry: EdgeGeometry }>()
+  #edgeGeometry = new Map<string, EdgeGeometry>()
+  #dirtyEdgeIds = new Set<string>()
   #edgesByNode = new Map<string, Set<string>>()
+  #sceneVersion = 0
+  #viewportVersion = 0
+  #selectionVersion = 0
+  #hoverVersion = 0
 
-  constructor({ nodeTypes, historyLimit = 100, viewport }: FlowStoreOptions = {}) {
+  constructor({ nodeTypes, edgeRouters, historyLimit = 100, viewport }: FlowStoreOptions = {}) {
     this.nodeTypes = nodeTypes ?? new NodeTypeRegistry()
+    this.edgeRouters = edgeRouters ?? new EdgeRouterRegistry()
     this.#historyLimit = historyLimit
     this.viewport = viewport ?? { x: 0, y: 0, zoom: 1 }
+  }
+
+  /** Monotonic version bumped whenever nodes or edges change (never on pan, zoom, selection or hover). */
+  get sceneVersion(): number {
+    return this.#sceneVersion
+  }
+
+  /** Monotonic version bumped whenever the viewport changes. */
+  get viewportVersion(): number {
+    return this.#viewportVersion
+  }
+
+  /** Monotonic version bumped whenever the selection changes. */
+  get selectionVersion(): number {
+    return this.#selectionVersion
+  }
+
+  /** Monotonic version bumped whenever the hover target changes. */
+  get hoverVersion(): number {
+    return this.#hoverVersion
   }
 
   /* ------------------------------------------------------------------------------------------------
@@ -256,16 +361,54 @@ export class FlowStore {
     if (!tx) throw new Error('FlowStore: mutations must run inside a transaction')
     tx.changes.add(type)
     if (id) (type === 'nodes' ? tx.nodeIds : tx.edgeIds).add(id)
+    if (type === 'document' || type === 'nodes' || type === 'edges') this.#sceneVersion++
+    else if (type === 'viewport') this.#viewportVersion++
+    else if (type === 'selection') this.#selectionVersion++
+    else if (type === 'hover') this.#hoverVersion++
   }
 
   #emit(change: Change): void {
     for (const listener of this.#listeners) listener(change)
   }
 
-  #invalidate(): void {
-    this.#indexDirty = true
-    this.#contentBounds = null
-    this.#geometryVersion++
+  #invalidateEdge(edgeId: string): void {
+    this.#edgeGeometry.delete(edgeId)
+    this.#dirtyEdgeIds.add(edgeId)
+  }
+
+  #invalidateConnectedEdges(nodeId: string): void {
+    const connected = this.#edgesByNode.get(nodeId)
+    if (!connected) return
+    for (const edgeId of connected) this.#invalidateEdge(edgeId)
+  }
+
+  #invalidatePortSiblings(endpoint: EdgeEndpoint): void {
+    const connected = this.#edgesByNode.get(endpoint.node)
+    if (!connected) return
+    for (const edgeId of connected) {
+      const sibling = this.edges.get(edgeId)
+      if (sibling && sameEndpoints(sibling.source, endpoint)) this.#invalidateEdge(edgeId)
+    }
+  }
+
+  /**
+   * Compute a centered lane offset for edges leaving the same source port (e.g. -0.5, +0.5 for two
+   * siblings) so parallel/fan-out edges never overlap on top of each other. Runs in O(out-degree).
+   */
+  #laneOffset(edge: FlowEdge): number {
+    const connected = this.#edgesByNode.get(edge.source.node)
+    if (!connected || connected.size <= 1) return 0
+
+    let count = 0
+    let index = 0
+    for (const edgeId of connected) {
+      const candidate = this.edges.get(edgeId)
+      if (!candidate || !sameEndpoints(candidate.source, edge.source)) continue
+      if (edgeId === edge.id) index = count
+      count++
+    }
+    if (count <= 1) return 0
+    return index - (count - 1) / 2
   }
 
   /* ------------------------------------------------------------------------------------------------
@@ -283,12 +426,18 @@ export class FlowStore {
         width: input.width ?? definition.width,
         height: input.height ?? definition.height
       }
+      if (input.data !== undefined) node.data = cloneData(input.data)
+      if (input.draggable !== undefined) node.draggable = input.draggable
+      if (input.selectable !== undefined) node.selectable = input.selectable
+      if (input.resizable !== undefined) node.resizable = input.resizable
+
       if (this.nodes.has(node.id)) throw new Error(`FlowStore: duplicate node id "${node.id}"`)
 
       this.nodes.set(node.id, node)
       this.#edgesByNode.set(node.id, new Set())
+      this.#nodeIndex.insert(node.id, nodeRect(node))
+      this.#contentBounds = null
       this.#mark('nodes', node.id)
-      this.#invalidate()
       this.#record(`node:${node.id}`, () => {
         this.removeNode(node.id)
       })
@@ -297,11 +446,16 @@ export class FlowStore {
   }
 
   /** Add a node whose center lands on `center`. */
-  addNodeAt(type: string, center: Point, options: { label?: string } = {}): FlowNode {
+  addNodeAt(
+    type: string,
+    center: Point,
+    options: { label?: string; data?: Record<string, unknown> } = {}
+  ): FlowNode {
     const definition = this.nodeDefinition(type)
     return this.addNode({
       type,
       label: options.label,
+      data: options.data,
       position: { x: center.x - definition.width / 2, y: center.y - definition.height / 2 }
     })
   }
@@ -317,13 +471,20 @@ export class FlowStore {
 
       this.nodes.delete(id)
       this.#edgesByNode.delete(id)
+      this.#nodeIndex.remove(id)
+      this.#contentBounds = null
       this.#dropFromSelectionAndHover(id)
       this.#mark('nodes', id)
-      this.#invalidate()
 
+      const snapshot: NodeInput = {
+        ...node,
+        position: { ...node.position },
+        data: cloneData(node.data)
+      }
+      const edgeSnapshots = detachedEdges.map(cloneEdgeInput)
       this.#record(`node:${id}`, () => {
-        this.addNode({ ...node, position: { ...node.position } })
-        for (const edge of detachedEdges) this.addEdge({ ...edge })
+        this.addNode(snapshot)
+        for (const edge of edgeSnapshots) this.addEdge(edge)
       })
       return true
     })
@@ -345,6 +506,7 @@ export class FlowStore {
 
       const previous: NodePatch = {}
       let changed = false
+      let geometryChanged = false
 
       if (patch.label !== undefined && patch.label !== node.label) {
         previous.label = node.label
@@ -358,21 +520,52 @@ export class FlowStore {
         previous.position = { ...node.position }
         node.position = { x: patch.position.x, y: patch.position.y }
         changed = true
+        geometryChanged = true
       }
       if (patch.width !== undefined && patch.width !== node.width) {
         previous.width = node.width
         node.width = patch.width
         changed = true
+        geometryChanged = true
       }
       if (patch.height !== undefined && patch.height !== node.height) {
         previous.height = node.height
         node.height = patch.height
         changed = true
+        geometryChanged = true
+      }
+      if ('data' in patch && patch.data !== node.data) {
+        previous.data = cloneData(node.data)
+        if (patch.data === undefined) delete node.data
+        else node.data = cloneData(patch.data)
+        changed = true
+      }
+      if ('draggable' in patch && patch.draggable !== node.draggable) {
+        previous.draggable = node.draggable
+        if (patch.draggable === undefined) delete node.draggable
+        else node.draggable = patch.draggable
+        changed = true
+      }
+      if ('selectable' in patch && patch.selectable !== node.selectable) {
+        previous.selectable = node.selectable
+        if (patch.selectable === undefined) delete node.selectable
+        else node.selectable = patch.selectable
+        changed = true
+      }
+      if ('resizable' in patch && patch.resizable !== node.resizable) {
+        previous.resizable = node.resizable
+        if (patch.resizable === undefined) delete node.resizable
+        else node.resizable = patch.resizable
+        changed = true
       }
 
       if (!changed) return false
+      if (geometryChanged) {
+        this.#nodeIndex.update(id, nodeRect(node))
+        this.#invalidateConnectedEdges(id)
+        this.#contentBounds = null
+      }
       this.#mark('nodes', id)
-      this.#invalidate()
       this.#record(`node:${id}`, () => {
         this.updateNode(id, previous)
       })
@@ -385,6 +578,38 @@ export class FlowStore {
     this.#mutate(() => {
       for (const [id, position] of positions) this.updateNode(id, { position })
     })
+  }
+
+  /**
+   * Apply positions (and optional edge waypoints) computed by a layout engine in one transaction.
+   * Set `recordHistory: false` for pure derived views such as auto-laid-out state diagrams.
+   */
+  applyLayout(
+    positions: Iterable<readonly [id: string, position: Point]>,
+    { waypoints, junctions, recordHistory = true }: ApplyLayoutOptions = {}
+  ): void {
+    const run = () => {
+      for (const [id, position] of positions) this.updateNode(id, { position })
+      if (waypoints) {
+        for (const [edgeId, points] of waypoints) this.updateEdge(edgeId, { waypoints: points })
+      }
+      if (junctions) {
+        for (const [edgeId, point] of junctions) this.updateEdge(edgeId, { junction: point })
+      }
+    }
+
+    if (recordHistory) {
+      this.#mutate(run)
+      return
+    }
+
+    this.begin()
+    const tx = this.#tx as Transaction
+    try {
+      run()
+    } finally {
+      this.#end(tx, false)
+    }
   }
 
   /* ------------------------------------------------------------------------------------------------
@@ -426,10 +651,19 @@ export class FlowStore {
         target: { ...input.target },
         router: input.router ?? 'bezier'
       }
+      if (input.label !== undefined) edge.label = input.label
+      if (input.labelLines !== undefined) edge.labelLines = [...input.labelLines]
+      if (input.waypoints !== undefined) edge.waypoints = clonePoints(input.waypoints)
+      if (input.junction !== undefined) edge.junction = { ...input.junction }
+      if (input.groupId !== undefined) edge.groupId = input.groupId
+      if (input.cornerRadius !== undefined) edge.cornerRadius = input.cornerRadius
+      if (input.data !== undefined) edge.data = cloneData(input.data)
+
       if (this.edges.has(edge.id)) throw new Error(`FlowStore: duplicate edge id "${edge.id}"`)
 
       this.edges.set(edge.id, edge)
       this.#linkEdge(edge)
+      this.#invalidatePortSiblings(edge.source)
       this.#mark('edges', edge.id)
       this.#record(`edge:${edge.id}`, () => {
         this.removeEdge(edge.id)
@@ -438,14 +672,115 @@ export class FlowStore {
     })
   }
 
+  /** Change properties of an edge. Returns whether anything changed. */
+  updateEdge(id: string, patch: EdgePatch): boolean {
+    return this.#mutate(() => {
+      const edge = this.edges.get(id)
+      if (!edge) return false
+
+      const previous: EdgePatch = {}
+      let changed = false
+
+      if (patch.router !== undefined && patch.router !== edge.router) {
+        previous.router = edge.router
+        edge.router = patch.router
+        changed = true
+      }
+      if ('label' in patch && patch.label !== edge.label) {
+        previous.label = edge.label
+        if (patch.label === undefined) delete edge.label
+        else edge.label = patch.label
+        changed = true
+      }
+      if ('labelLines' in patch && !sameLines(patch.labelLines, edge.labelLines)) {
+        previous.labelLines = edge.labelLines ? [...edge.labelLines] : undefined
+        if (patch.labelLines === undefined) delete edge.labelLines
+        else edge.labelLines = [...patch.labelLines]
+        changed = true
+      }
+      if ('waypoints' in patch && !samePoints(patch.waypoints, edge.waypoints)) {
+        previous.waypoints = clonePoints(edge.waypoints)
+        if (patch.waypoints === undefined) delete edge.waypoints
+        else edge.waypoints = clonePoints(patch.waypoints)
+        changed = true
+      }
+      if (
+        'junction' in patch &&
+        (patch.junction?.x !== edge.junction?.x || patch.junction?.y !== edge.junction?.y)
+      ) {
+        previous.junction = edge.junction ? { ...edge.junction } : undefined
+        if (patch.junction === undefined) delete edge.junction
+        else edge.junction = { ...patch.junction }
+        changed = true
+      }
+      if ('groupId' in patch && patch.groupId !== edge.groupId) {
+        previous.groupId = edge.groupId
+        if (patch.groupId === undefined) delete edge.groupId
+        else edge.groupId = patch.groupId
+        changed = true
+      }
+      if ('cornerRadius' in patch && patch.cornerRadius !== edge.cornerRadius) {
+        previous.cornerRadius = edge.cornerRadius
+        if (patch.cornerRadius === undefined) delete edge.cornerRadius
+        else edge.cornerRadius = patch.cornerRadius
+        changed = true
+      }
+      if ('data' in patch && patch.data !== edge.data) {
+        previous.data = cloneData(edge.data)
+        if (patch.data === undefined) delete edge.data
+        else edge.data = cloneData(patch.data)
+        changed = true
+      }
+
+      if (!changed) return false
+      this.#invalidateEdge(id)
+      this.#mark('edges', id)
+      this.#record(`edge:${id}`, () => {
+        this.updateEdge(id, previous)
+      })
+      return true
+    })
+  }
+
+  /** Switch the routing algorithm for every edge in one transaction (or without history). */
+  setEdgesRouter(
+    router: EdgeRouter,
+    { recordHistory = false }: { recordHistory?: boolean } = {}
+  ): void {
+    const run = () => {
+      for (const edge of this.edges.values()) {
+        if (edge.router !== router) this.updateEdge(edge.id, { router })
+      }
+    }
+    if (recordHistory) {
+      this.#mutate(run)
+      return
+    }
+    this.begin()
+    const tx = this.#tx as Transaction
+    try {
+      run()
+    } finally {
+      this.#end(tx, false)
+    }
+  }
+
   removeEdge(id: string): boolean {
     return this.#mutate(() => {
       const edge = this.edges.get(id)
       if (!edge) return false
 
+      const snapshot: EdgeInput = {
+        ...edge,
+        source: { ...edge.source },
+        target: { ...edge.target },
+        waypoints: clonePoints(edge.waypoints),
+        labelLines: edge.labelLines ? [...edge.labelLines] : undefined,
+        data: cloneData(edge.data)
+      }
       this.#deleteEdge(id)
       this.#record(`edge:${id}`, () => {
-        this.addEdge({ ...edge })
+        this.addEdge(snapshot)
       })
       return true
     })
@@ -459,6 +794,9 @@ export class FlowStore {
     for (const nodeId of [edge.source.node, edge.target.node])
       this.#edgesByNode.get(nodeId)?.delete(id)
     this.#edgeGeometry.delete(id)
+    this.#dirtyEdgeIds.delete(id)
+    this.#edgeIndex.remove(id)
+    this.#invalidatePortSiblings(edge.source)
     this.#dropFromSelectionAndHover(id)
     this.#mark('edges', id)
   }
@@ -569,6 +907,13 @@ export class FlowStore {
 
   setViewport(viewport: Viewport): void {
     this.#mutate(() => {
+      if (
+        this.viewport.x === viewport.x &&
+        this.viewport.y === viewport.y &&
+        this.viewport.zoom === viewport.zoom
+      ) {
+        return
+      }
       this.viewport = { ...viewport }
       this.#mark('viewport')
     })
@@ -602,13 +947,19 @@ export class FlowStore {
       this.hover = null
       this.#edgesByNode.clear()
       this.#edgeGeometry.clear()
+      this.#dirtyEdgeIds.clear()
+      this.#nodeIndex.clear()
+      this.#edgeIndex.clear()
+      this.#contentBounds = null
       this.#undoStack = []
       this.#redoStack = []
 
       for (const source of document.nodes) {
         const node: FlowNode = { ...source, position: { ...source.position } }
+        if (source.data !== undefined) node.data = cloneData(source.data)
         this.nodes.set(node.id, node)
         this.#edgesByNode.set(node.id, new Set())
+        this.#nodeIndex.insert(node.id, nodeRect(node))
       }
       for (const source of document.edges) {
         const edge: FlowEdge = {
@@ -616,11 +967,15 @@ export class FlowStore {
           source: { ...source.source },
           target: { ...source.target }
         }
+        if (source.waypoints !== undefined) edge.waypoints = clonePoints(source.waypoints)
+        if (source.labelLines !== undefined) edge.labelLines = [...source.labelLines]
+        if (source.junction !== undefined) edge.junction = { ...source.junction }
+        if (source.data !== undefined) edge.data = cloneData(source.data)
         this.edges.set(edge.id, edge)
         this.#linkEdge(edge)
+        this.#dirtyEdgeIds.add(edge.id)
       }
       this.viewport = document.viewport ? { ...document.viewport } : { x: 0, y: 0, zoom: 1 }
-      this.#invalidate()
 
       for (const type of CHANGE_ORDER) this.#mark(type)
     })
@@ -630,15 +985,23 @@ export class FlowStore {
   toDocument(): FlowDocument {
     return {
       version: 1,
-      nodes: Array.from(this.nodes.values(), (node) => ({
-        ...node,
-        position: { ...node.position }
-      })),
-      edges: Array.from(this.edges.values(), (edge) => ({
-        ...edge,
-        source: { ...edge.source },
-        target: { ...edge.target }
-      })),
+      nodes: Array.from(this.nodes.values(), (node) => {
+        const copy: FlowNode = { ...node, position: { ...node.position } }
+        if (node.data !== undefined) copy.data = cloneData(node.data)
+        return copy
+      }),
+      edges: Array.from(this.edges.values(), (edge) => {
+        const copy: FlowEdge = {
+          ...edge,
+          source: { ...edge.source },
+          target: { ...edge.target }
+        }
+        if (edge.waypoints !== undefined) copy.waypoints = clonePoints(edge.waypoints)
+        if (edge.labelLines !== undefined) copy.labelLines = [...edge.labelLines]
+        if (edge.junction !== undefined) copy.junction = { ...edge.junction }
+        if (edge.data !== undefined) copy.data = cloneData(edge.data)
+        return copy
+      }),
       viewport: { ...this.viewport }
     }
   }
@@ -681,18 +1044,30 @@ export class FlowStore {
     return node ? nodeRect(node) : null
   }
 
-  /** Nodes whose box intersects `area`. The spatial index makes this cheap for large diagrams. */
+  /** Nodes whose box intersects `area`. Answered incrementally via the spatial hash grid. */
   queryNodes(area: Rect): FlowNode[] {
-    if (this.#indexDirty) {
-      this.#index.clear(WORLD)
-      for (const node of this.nodes.values()) this.#index.insert(node.id, nodeRect(node))
-      this.#indexDirty = false
-    }
+    this.#queryIds.length = 0
+    this.#nodeIndex.query(area, this.#queryIds)
 
     const result: FlowNode[] = []
-    for (const id of this.#index.query(area)) {
-      const node = this.nodes.get(id)
+    for (let index = 0; index < this.#queryIds.length; index++) {
+      const node = this.nodes.get(this.#queryIds[index] as string)
       if (node) result.push(node)
+    }
+    return result
+  }
+
+  /** Edges whose bounding box intersects `area`. Only dirty edges are recomputed before querying. */
+  queryEdges(area: Rect): EdgeGeometry[] {
+    this.#flushDirtyEdges()
+
+    this.#queryIds.length = 0
+    this.#edgeIndex.query(area, this.#queryIds)
+
+    const result: EdgeGeometry[] = []
+    for (let index = 0; index < this.#queryIds.length; index++) {
+      const geometry = this.#edgeGeometry.get(this.#queryIds[index] as string)
+      if (geometry) result.push(geometry)
     }
     return result
   }
@@ -722,26 +1097,53 @@ export class FlowStore {
     return point && port ? { point, direction: port.direction } : null
   }
 
-  /**
-   * Geometry of an edge in world coordinates. Cached per edge and only recomputed when something
-   * it depends on changed, so panning and zooming never re-route anything.
-   */
-  edgeGeometry(id: string): EdgeGeometry | null {
-    const cached = this.#edgeGeometry.get(id)
-    if (cached && cached.version === this.#geometryVersion) return cached.geometry
+  #flushDirtyEdges(): void {
+    if (this.#dirtyEdgeIds.size === 0) return
+    for (const id of this.#dirtyEdgeIds) this.#syncEdge(id)
+    this.#dirtyEdgeIds.clear()
+  }
 
+  #syncEdge(id: string): EdgeGeometry | null {
     const edge = this.edges.get(id)
     if (!edge) {
       this.#edgeGeometry.delete(id)
+      this.#edgeIndex.remove(id)
       return null
     }
     const source = this.#anchor(edge.source)
     const target = this.#anchor(edge.target)
-    if (!source || !target) return null
+    if (!source || !target) {
+      this.#edgeGeometry.delete(id)
+      this.#edgeIndex.remove(id)
+      return null
+    }
 
-    const geometry = computeEdgeGeometry(id, edge.router, source, target)
-    this.#edgeGeometry.set(id, { version: this.#geometryVersion, geometry })
+    const geometry = computeEdgeGeometry(id, edge.router, source, target, {
+      waypoints: edge.waypoints,
+      junction: edge.junction,
+      groupId: edge.groupId,
+      label: edge.label,
+      labelLines: edge.labelLines,
+      laneOffset: this.#laneOffset(edge),
+      cornerRadius: edge.cornerRadius,
+      routers: this.edgeRouters
+    })
+    this.#edgeGeometry.set(id, geometry)
+    this.#edgeIndex.update(id, geometry.bounds)
     return geometry
+  }
+
+  /**
+   * Geometry of an edge in world coordinates. Cached per edge and only invalidated when one of its
+   * own endpoints or properties changes.
+   */
+  edgeGeometry(id: string): EdgeGeometry | null {
+    if (!this.#dirtyEdgeIds.has(id)) {
+      const cached = this.#edgeGeometry.get(id)
+      if (cached) return cached
+    }
+    this.#dirtyEdgeIds.delete(id)
+    return this.#syncEdge(id)
   }
 
   connectedEdges(nodeId: string): FlowEdge[] {
@@ -751,6 +1153,29 @@ export class FlowStore {
       if (edge) result.push(edge)
     }
     return result
+  }
+
+  incomingEdges(nodeId: string): FlowEdge[] {
+    const result: FlowEdge[] = []
+    for (const edgeId of this.#edgesByNode.get(nodeId) ?? []) {
+      const edge = this.edges.get(edgeId)
+      if (edge && edge.target.node === nodeId) result.push(edge)
+    }
+    return result
+  }
+
+  outgoingEdges(nodeId: string): FlowEdge[] {
+    const result: FlowEdge[] = []
+    for (const edgeId of this.#edgesByNode.get(nodeId) ?? []) {
+      const edge = this.edges.get(edgeId)
+      if (edge && edge.source.node === nodeId) result.push(edge)
+    }
+    return result
+  }
+
+  /** Connected edge ids for fast O(deg) renderer splitting without allocating edge arrays. */
+  connectedEdgeIds(nodeId: string): ReadonlySet<string> | undefined {
+    return this.#edgesByNode.get(nodeId)
   }
 
   /* ------------------------------------------------------------------------------------------------

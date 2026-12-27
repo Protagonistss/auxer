@@ -12,11 +12,6 @@ export default defineConfig({
         testing: fileURLToPath(new URL('./src/testing.ts', import.meta.url))
       },
       formats: ['es']
-    },
-    rolldownOptions: {
-      output: {
-        inlineDynamicImports: false
-      }
     }
   }
 })

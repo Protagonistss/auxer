@@ -220,20 +220,61 @@ describe('FlowStore documents and queries', () => {
     expect(store.contentBounds()).toEqual({ x: 100, y: 100, width: 210, height: 114 })
   })
 
-  it('caches edge geometry until something it depends on changes', () => {
+  it('caches edge geometry per edge and only invalidates edges attached to moved nodes', () => {
     const { store, a, b } = setup()
-    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
-    if (!edge) throw new Error('expected the edge to be created')
+    const c = store.addNodeAt('step', { x: 800, y: 132 })
+    const d = store.addNodeAt('step', { x: 800, y: 332 })
+    const ab = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    const cd = store.connect({ node: c.id, port: 'out' }, { node: d.id, port: 'in' })
+    if (!ab || !cd) throw new Error('expected edges to be created')
 
-    const first = store.edgeGeometry(edge.id)
+    const abFirst = store.edgeGeometry(ab.id)
+    const cdFirst = store.edgeGeometry(cd.id)
     store.panBy(100, 0)
     store.setSelection([a.id])
-    expect(store.edgeGeometry(edge.id)).toBe(first)
+    expect(store.edgeGeometry(ab.id)).toBe(abFirst)
+    expect(store.edgeGeometry(cd.id)).toBe(cdFirst)
 
+    // Moving node A invalidates edge AB, but leaves unrelated edge CD cached.
     store.updateNode(a.id, { position: { x: 120, y: 100 } })
-    const second = store.edgeGeometry(edge.id)
-    expect(second).not.toBe(first)
-    expect(second?.start).toEqual({ x: 200, y: 164 })
+    const abSecond = store.edgeGeometry(ab.id)
+    expect(abSecond).not.toBe(abFirst)
+    expect(abSecond?.start).toEqual({ x: 200, y: 164 })
+    expect(store.edgeGeometry(cd.id)).toBe(cdFirst)
+  })
+
+  it('queries edges spatially and supports updateEdge, waypoints and applyLayout', () => {
+    const { store, a, b } = setup()
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected edge')
+
+    expect(store.incomingEdges(b.id).map((e) => e.id)).toEqual([edge.id])
+    expect(store.outgoingEdges(a.id).map((e) => e.id)).toEqual([edge.id])
+
+    store.updateEdge(edge.id, {
+      label: '提交',
+      labelLines: ['审批人'],
+      waypoints: [{ x: 300, y: 220 }]
+    })
+    const geo = store.edgeGeometry(edge.id)
+    expect(geo?.kind).toBe('polyline')
+    expect(geo?.label).toBe('提交')
+    expect(geo?.labelLines).toEqual(['审批人'])
+    expect(store.queryEdges({ x: 280, y: 200, width: 40, height: 40 }).map((e) => e.id)).toEqual([
+      edge.id
+    ])
+    expect(store.queryEdges({ x: 2000, y: 2000, width: 50, height: 50 })).toEqual([])
+
+    store.clearHistory()
+    store.applyLayout(
+      [
+        [a.id, { x: 0, y: 0 }],
+        [b.id, { x: 0, y: 200 }]
+      ],
+      { recordHistory: false }
+    )
+    expect(store.getNode(a.id)?.position).toEqual({ x: 0, y: 0 })
+    expect(store.canUndo).toBe(false)
   })
 })
 

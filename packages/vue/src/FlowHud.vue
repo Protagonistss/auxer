@@ -36,7 +36,7 @@ const zoom = computed(() => (props.stats ? `${Math.round(props.stats.zoom * 100)
       </div>
     </dl>
     <p class="flow-hud__hint">
-      拖动背景平移 · 滚轮缩放 · 从端口拖动连线 · Shift+拖动框选 · Delete 删除 · Ctrl+Z 撤销
+      拖背景平移 · 滚轮缩放 · 双击改名 · 拖角缩放 · Alt 禁吸附 · Shift 框选 · Ctrl+C/V/D · Ctrl+Z
     </p>
   </aside>
 </template>

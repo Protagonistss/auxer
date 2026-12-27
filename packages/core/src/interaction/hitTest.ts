@@ -1,6 +1,6 @@
 import { nodeContainsPoint, portAnchor } from '../geometry/node'
 import { distance, distanceToPolyline } from '../math/point'
-import { expandRect, rectFromPoints, rectsIntersect } from '../math/rect'
+import { expandRect, rectFromPoints } from '../math/rect'
 import type { FlowStore, Hover } from '../store'
 import type { Point } from '../types'
 
@@ -34,12 +34,10 @@ export const hitTest = (store: FlowStore, world: Point, zoom: number): Hover => 
 
   const area = expandRect(rectFromPoints(world, world), tolerance)
   let closest: { id: string; distance: number } | null = null
-  for (const id of store.edges.keys()) {
-    const geometry = store.edgeGeometry(id)
-    if (!geometry || !rectsIntersect(geometry.bounds, area)) continue
+  for (const geometry of store.queryEdges(area)) {
     const current = distanceToPolyline(world, geometry.points)
     if (current <= tolerance && (!closest || current < closest.distance))
-      closest = { id, distance: current }
+      closest = { id: geometry.id, distance: current }
   }
   return closest ? { kind: 'edge', id: closest.id } : null
 }

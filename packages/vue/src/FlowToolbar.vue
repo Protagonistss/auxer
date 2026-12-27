@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FlowController, Tool } from '@auxer/core'
 import { NButton, NButtonGroup, NDivider } from 'naive-ui'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 
 import {
   useCounts,
@@ -19,8 +19,28 @@ const selection = useSelection(store)
 const viewport = useViewport(store)
 const counts = useCounts(store)
 
+const controllerTick = shallowRef(0)
+let unsubController: (() => void) | null = null
+watch(
+  controller,
+  (next) => {
+    unsubController?.()
+    unsubController = next ? next.subscribe(() => controllerTick.value++) : null
+    controllerTick.value++
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => unsubController?.())
+
 const zoomPercent = computed(() => `${Math.round(viewport.value.zoom * 100)}%`)
-const tool = computed<Tool>(() => controller.value?.tool ?? 'select')
+const tool = computed<Tool>(() => {
+  void controllerTick.value
+  return controller.value?.tool ?? 'select'
+})
+const isReadonly = computed(() => {
+  void controllerTick.value
+  return controller.value?.readonly ?? false
+})
 
 const setTool = (next: Tool) => controller.value?.setTool(next)
 const run = (fn: (controller: FlowController) => void) => {
@@ -50,36 +70,46 @@ const run = (fn: (controller: FlowController) => void) => {
     <NDivider vertical />
 
     <NButtonGroup size="small">
-      <NButton :disabled="!history.canUndo" title="Ctrl+Z" @click="store.undo()">撤销</NButton>
-      <NButton :disabled="!history.canRedo" title="Ctrl+Shift+Z" @click="store.redo()"
-        >重做</NButton
+      <NButton :disabled="isReadonly || !history.canUndo" title="Ctrl+Z" @click="store.undo()">
+        撤销
+      </NButton>
+      <NButton
+        :disabled="isReadonly || !history.canRedo"
+        title="Ctrl+Shift+Z"
+        @click="store.redo()"
       >
+        重做
+      </NButton>
     </NButtonGroup>
 
     <NDivider vertical />
 
     <NButtonGroup size="small">
-      <NButton title="缩小" @click="run((controller) => controller.zoomBy(1 / 1.25))">−</NButton>
-      <NButton
-        class="flow-toolbar__zoom"
-        :focusable="false"
-        @click="run((controller) => controller.fitView())"
-      >
+      <NButton title="缩小" @click="run((c) => c.zoomBy(1 / 1.25))">−</NButton>
+      <NButton class="flow-toolbar__zoom" :focusable="false" @click="run((c) => c.fitView())">
         {{ zoomPercent }}
       </NButton>
-      <NButton title="放大" @click="run((controller) => controller.zoomBy(1.25))">+</NButton>
+      <NButton title="放大" @click="run((c) => c.zoomBy(1.25))">+</NButton>
     </NButtonGroup>
 
     <NDivider vertical />
 
-    <NButton
-      size="small"
-      :disabled="selection.length === 0"
-      title="Delete"
-      @click="store.deleteSelection()"
-    >
-      删除{{ selection.length > 1 ? ` (${selection.length})` : '' }}
-    </NButton>
+    <NButtonGroup size="small">
+      <NButton
+        :disabled="isReadonly || selection.length === 0"
+        title="Ctrl+D"
+        @click="run((c) => c.duplicateSelection())"
+      >
+        克隆
+      </NButton>
+      <NButton
+        :disabled="isReadonly || selection.length === 0"
+        title="Delete"
+        @click="store.deleteSelection()"
+      >
+        删除{{ selection.length > 1 ? ` (${selection.length})` : '' }}
+      </NButton>
+    </NButtonGroup>
 
     <span class="flow-toolbar__spacer" />
 

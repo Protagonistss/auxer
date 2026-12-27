@@ -56,6 +56,14 @@ export interface FlowNode {
   position: Point
   width: number
   height: number
+  /** Domain-specific payload kept alongside the node. */
+  data?: Record<string, unknown>
+  /** When `false`, the node cannot be dragged by user gestures. Defaults to `true`. */
+  draggable?: boolean
+  /** When `false`, the node cannot be selected by user gestures. Defaults to `true`. */
+  selectable?: boolean
+  /** When `false`, the node cannot be resized via corner/edge handles. Defaults to `true`. */
+  resizable?: boolean
 }
 
 export interface EdgeEndpoint {
@@ -63,13 +71,30 @@ export interface EdgeEndpoint {
   port: string
 }
 
-export type EdgeRouter = 'bezier' | 'orthogonal' | 'straight'
+export type BuiltInEdgeRouter = 'bezier' | 'orthogonal' | 'straight' | 'bus'
+
+/** Named edge router: any built-in router or a custom router registered in `EdgeRouterRegistry`. */
+export type EdgeRouter = BuiltInEdgeRouter | (string & {})
 
 export interface FlowEdge {
   id: string
   source: EdgeEndpoint
   target: EdgeEndpoint
   router: EdgeRouter
+  /** Primary label rendered along the edge. */
+  label?: string
+  /** Optional secondary detail lines (e.g. role / guard condition in state diagrams). */
+  labelLines?: readonly string[]
+  /** Explicit intermediate points (e.g. from a layout engine for feedback arcs or orthogonal bends). */
+  waypoints?: readonly Point[]
+  /** Optional shared merge point for multi-source hyperedge / transition convergence. */
+  junction?: Point
+  /** Logical group id linking multi-source branches of the same transition for unified hover/focus. */
+  groupId?: string
+  /** Corner radius in world units for polyline/orthogonal/bus edges. Defaults to `10`. */
+  cornerRadius?: number
+  /** Domain-specific payload kept alongside the edge. */
+  data?: Record<string, unknown>
 }
 
 export interface FlowDocument {

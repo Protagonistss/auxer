@@ -293,6 +293,9 @@ importers:
       '@auxer/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@auxer/layout':
+        specifier: workspace:*
+        version: link:../packages/layout
       '@auxer/vue':
         specifier: workspace:*
         version: link:../packages/vue
@@ -329,6 +332,25 @@ importers:
         version: 3.4.5(typescript@6.0.3)
 
   packages/core:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.5
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)
+      vite-plugin-dts:
+        specifier: 'catalog:'
+        version: 5.1.2(@vue/language-core@3.4.5)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))
+
+  packages/layout:
+    dependencies:
+      '@auxer/core':
+        specifier: workspace:*
+        version: link:../core
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

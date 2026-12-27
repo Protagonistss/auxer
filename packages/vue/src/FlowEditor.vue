@@ -1,16 +1,31 @@
 <script setup lang="ts">
-import type { FlowStore } from '@auxer/core'
+import type { FlowStore, Size } from '@auxer/core'
 import { shallowRef, useTemplateRef } from 'vue'
 
 import { provideFlow } from './context'
-import FlowCanvas, { type CanvasStats } from './FlowCanvas.vue'
+import FlowCanvas, { type CanvasStats, type RenderBackend } from './FlowCanvas.vue'
 import FlowHud from './FlowHud.vue'
+import FlowMinimap from './FlowMinimap.vue'
 import FlowToolbar from './FlowToolbar.vue'
 import NodePalette from './NodePalette.vue'
 
-const props = defineProps<{
-  store: FlowStore
-}>()
+const props = withDefaults(
+  defineProps<{
+    store: FlowStore
+    backend?: RenderBackend
+    readonly?: boolean
+    focusNeighborhood?: boolean
+    snap?: boolean
+    minimap?: boolean
+  }>(),
+  {
+    backend: 'canvas',
+    readonly: false,
+    focusNeighborhood: true,
+    snap: true,
+    minimap: true
+  }
+)
 
 provideFlow(props.store)
 
@@ -20,10 +35,15 @@ const emit = defineEmits<{
 
 const canvas = useTemplateRef<InstanceType<typeof FlowCanvas>>('canvas')
 const stats = shallowRef<CanvasStats | null>(null)
+const canvasSize = shallowRef<Size>({ width: 0, height: 0 })
 
 const onStats = (value: CanvasStats) => {
   stats.value = value
   emit('stats', value)
+}
+
+const onResize = (size: Size) => {
+  canvasSize.value = size
 }
 
 defineExpose({
@@ -40,9 +60,19 @@ defineExpose({
   <div class="flow-editor">
     <FlowToolbar />
     <div class="flow-editor__body">
-      <NodePalette />
+      <NodePalette v-if="!readonly" />
       <div class="flow-editor__stage">
-        <FlowCanvas ref="canvas" :store="store" @stats="onStats" />
+        <FlowCanvas
+          ref="canvas"
+          :store="store"
+          :backend="backend"
+          :readonly="readonly"
+          :focus-neighborhood="focusNeighborhood"
+          :snap="snap"
+          @stats="onStats"
+          @resize="onResize"
+        />
+        <FlowMinimap v-if="minimap" :store="store" :canvas-size="canvasSize" />
         <FlowHud :stats="stats" />
       </div>
     </div>

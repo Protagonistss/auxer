@@ -21,16 +21,36 @@ export {
   zoomViewport
 } from './math/viewport'
 
-export { Quadtree, type QuadtreeOptions } from './spatial/quadtree'
+export { SpatialHashGrid, type SpatialHashGridOptions, type SpatialIndex } from './spatial/grid'
 export { NodeTypeRegistry, defaultNodeTypes } from './node-types'
 export { nodeContainsPoint, nodeRect, portAnchor } from './geometry/node'
-export { computeEdgeGeometry, type EdgeGeometry, type PortAnchor } from './geometry/edge'
+export {
+  computeEdgeGeometry,
+  type ComputeEdgeOptions,
+  type EdgeGeometry,
+  type EdgeRouteContext,
+  type EdgeRouteOutput,
+  type EdgeRouterFn,
+  type PathKind,
+  type PortAnchor
+} from './geometry/edge'
+export {
+  bezierRouter,
+  busRouter,
+  defaultEdgeRouters,
+  EdgeRouterRegistry,
+  orthogonalRouter,
+  routeWaypoints,
+  straightRouter
+} from './geometry/routers'
 
 export {
   FlowStore,
+  type ApplyLayoutOptions,
   type Change,
   type ChangeType,
   type EdgeInput,
+  type EdgePatch,
   type FlowStoreOptions,
   type Hover,
   type Listener,
@@ -43,6 +63,7 @@ export {
   type ControllerHost,
   type ControllerOptions,
   type Cursor,
+  type EditTarget,
   type InteractionMode,
   type KeyInfo,
   type Overlay,
@@ -50,11 +71,30 @@ export {
   type Tool,
   type WheelInfo
 } from './interaction/controller'
+export { FlowClipboard, type ClipboardSnapshot } from './interaction/clipboard'
 export { hitTest, PORT_RADIUS } from './interaction/hitTest'
+export {
+  computeResizedRect,
+  cursorForResizeHandle,
+  hitTestResizeHandle,
+  MIN_NODE_HEIGHT,
+  MIN_NODE_WIDTH,
+  RESIZE_HANDLE_SIZE,
+  resizeHandlePoints,
+  type ResizeHandle,
+  type ResizeHandlePoint
+} from './interaction/resize'
+export {
+  computeSnap,
+  type AlignmentGuide,
+  type SnapOptions,
+  type SnapResult
+} from './interaction/snap'
 export { buildFrame, type FlowFrame, type FrameStats, type FrameView } from './frame'
 export { createId } from './id'
 
 export type {
+  BuiltInEdgeRouter,
   EdgeEndpoint,
   EdgeRouter,
   FlowDocument,

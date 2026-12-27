@@ -1,12 +1,21 @@
 import { boundsOfPoints } from '../math/rect'
-import type { EdgeRouter, Point, PortDirection, Rect } from '../types'
+import type { EdgeRouter, Point, Rect } from '../types'
+import {
+  bezierRouter,
+  defaultEdgeRouters,
+  EdgeRouterRegistry,
+  routeWaypoints,
+  type PathKind,
+  type PortAnchor
+} from './routers'
 
-export interface PortAnchor {
-  point: Point
-  direction: PortDirection
-}
-
-export type PathKind = 'line' | 'bezier' | 'polyline'
+export type {
+  EdgeRouteContext,
+  EdgeRouteOutput,
+  EdgeRouterFn,
+  PathKind,
+  PortAnchor
+} from './routers'
 
 /**
  * Geometry of an edge in world coordinates. `points` is a polyline that follows the path closely
@@ -21,96 +30,78 @@ export interface EdgeGeometry {
   control2: Point | null
   points: Point[]
   bounds: Rect
+  /** Corner rounding radius in world units used when drawing polyline paths. */
+  cornerRadius: number
+  /** World point near the middle of the path (or at `junction`) where an edge label should sit. */
+  labelPosition: Point
+  /** Tangent angle in radians at `end`, pointing into the target port (for arrowheads). */
+  endAngle: number
+  /** Optional label copied from the edge for fast rendering without extra map lookups. */
+  label?: string
+  labelLines?: readonly string[]
+  /** Shared convergence point for multi-source hyperedges. */
+  junction?: Point
+  groupId?: string
 }
 
-const DIRECTIONS: Record<PortDirection, Point> = {
-  up: { x: 0, y: -1 },
-  down: { x: 0, y: 1 },
-  left: { x: -1, y: 0 },
-  right: { x: 1, y: 0 }
+export interface ComputeEdgeOptions {
+  waypoints?: readonly Point[]
+  junction?: Point
+  groupId?: string
+  label?: string
+  labelLines?: readonly string[]
+  /** Centered sibling offset (e.g. -0.5, +0.5) used to separate parallel or shared-port edges into distinct lanes. */
+  laneOffset?: number
+  cornerRadius?: number
+  /** Optional router registry used to resolve `router` by name. Defaults to built-in routers. */
+  routers?: EdgeRouterRegistry
 }
 
-const BEZIER_SEGMENTS = 16
+const DEFAULT_CORNER_RADIUS = 10
 
-/** Distance in world units at which an orthogonal edge lines up with its target port. */
-const APPROACH = 24
-
-const cubicAt = (p0: number, p1: number, p2: number, p3: number, t: number): number => {
-  const mt = 1 - t
-  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
-}
-
-const finish = (
-  id: string,
-  kind: PathKind,
-  start: Point,
-  end: Point,
-  control1: Point | null,
-  control2: Point | null,
-  points: Point[]
-): EdgeGeometry => ({
-  id,
-  kind,
-  start,
-  end,
-  control1,
-  control2,
-  points,
-  bounds: boundsOfPoints(points)
-})
-
-/** Route an edge between two port anchors. */
+/** Route an edge between two port anchors using the named router or explicit waypoints. */
 export const computeEdgeGeometry = (
   id: string,
   router: EdgeRouter,
   source: PortAnchor,
-  target: PortAnchor
+  target: PortAnchor,
+  options?: ComputeEdgeOptions
 ): EdgeGeometry => {
-  const start = source.point
-  const end = target.point
+  const cornerRadius = options?.cornerRadius ?? DEFAULT_CORNER_RADIUS
+  const explicitPoints =
+    options?.waypoints && options.waypoints.length > 0
+      ? options.junction
+        ? [...options.waypoints, options.junction]
+        : options.waypoints
+      : options?.junction
+        ? [options.junction]
+        : undefined
 
-  if (router === 'straight') {
-    return finish(id, 'line', start, end, null, null, [start, end])
-  }
+  const route = explicitPoints
+    ? routeWaypoints(source, target, explicitPoints, cornerRadius)
+    : (options?.routers?.get(router) ?? defaultEdgeRouters[router] ?? bezierRouter)({
+        source,
+        target,
+        laneOffset: options?.laneOffset ?? 0,
+        cornerRadius
+      })
 
-  const distance = Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y))
-  const lead = Math.min(240, Math.max(24, distance / 2))
-
-  if (router === 'orthogonal') {
-    // Leave the source by half the distance and approach the target by a small fixed amount, so the
-    // path never overshoots the target by much.
-    const out = {
-      x: start.x + DIRECTIONS[source.direction].x * lead,
-      y: start.y + DIRECTIONS[source.direction].y * lead
-    }
-    const leadIn = {
-      x: end.x + DIRECTIONS[target.direction].x * APPROACH,
-      y: end.y + DIRECTIONS[target.direction].y * APPROACH
-    }
-    const middle: Point[] = []
-    if (out.x !== leadIn.x && out.y !== leadIn.y) {
-      // Leave vertically when the source points up or down, otherwise leave horizontally.
-      const verticalFirst = source.direction === 'up' || source.direction === 'down'
-      middle.push(verticalFirst ? { x: out.x, y: leadIn.y } : { x: leadIn.x, y: out.y })
-    }
-    return finish(id, 'polyline', start, end, null, null, [start, out, ...middle, leadIn, end])
+  const geometry: EdgeGeometry = {
+    id,
+    kind: route.kind,
+    start: source.point,
+    end: target.point,
+    control1: route.control1,
+    control2: route.control2,
+    points: route.points,
+    bounds: boundsOfPoints(route.points),
+    cornerRadius: route.cornerRadius,
+    labelPosition: options?.junction ? { ...options.junction } : route.labelPosition,
+    endAngle: route.endAngle
   }
-
-  const control1 = {
-    x: start.x + DIRECTIONS[source.direction].x * lead,
-    y: start.y + DIRECTIONS[source.direction].y * lead
-  }
-  const control2 = {
-    x: end.x + DIRECTIONS[target.direction].x * lead,
-    y: end.y + DIRECTIONS[target.direction].y * lead
-  }
-  const points: Point[] = []
-  for (let index = 0; index <= BEZIER_SEGMENTS; index++) {
-    const t = index / BEZIER_SEGMENTS
-    points.push({
-      x: cubicAt(start.x, control1.x, control2.x, end.x, t),
-      y: cubicAt(start.y, control1.y, control2.y, end.y, t)
-    })
-  }
-  return finish(id, 'bezier', start, end, control1, control2, points)
+  if (options?.label !== undefined) geometry.label = options.label
+  if (options?.labelLines !== undefined) geometry.labelLines = options.labelLines
+  if (options?.junction !== undefined) geometry.junction = { ...options.junction }
+  if (options?.groupId !== undefined) geometry.groupId = options.groupId
+  return geometry
 }
