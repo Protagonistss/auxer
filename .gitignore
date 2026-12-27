@@ -24,3 +24,8 @@ coverage/*
 *.njsproj
 *.sln
 *.sw?
+# Build outputs & tool caches
+.vitepress/cache
+.vitepress/dist
+dist-ssr
+*.tsbuildinfo

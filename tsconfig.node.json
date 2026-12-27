@@ -1,0 +1,9 @@
+{
+  "extends": "@ithinku/tsconfig/bundler",
+  "compilerOptions": {
+    "moduleDetection": "force",
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["vitest.config.ts", "oxlint.config.ts", "oxfmt.config.ts"]
+}

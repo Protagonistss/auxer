@@ -1,7 +1,12 @@
+// Base config for every workspace package. It has no inputs of its own (`files: []`);
+// each package extends it and adds its own `include`.
 {
-  "extends": "@ithinku/tsconfig",
+  "extends": "@ithinku/tsconfig/bundler",
   "compilerOptions": {
-    "rootDir": ".",
-    "types": ["vite/client"]
-  }
+    "moduleDetection": "force",
+    "types": ["vite/client"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noEmit": true
+  },
+  "files": []
 }

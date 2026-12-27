@@ -1,16 +1,4 @@
 {
-  "compilerOptions": {
-    "target": "esnext",
-    "module": "esnext",
-    "moduleResolution": "node",
-    "strict": true,
-    "resolveJsonModule": true,
-    "esModuleInterop": true,
-    "lib": ["esnext", "dom"],
-    "baseUrl": ".",
-    "skipLibCheck": true,
-    "strictNullChecks": true
-  },
-  "include": ["./*.ts", "./*.vue"],
-  "exclude": ["dist", "node_modules"]
+  "extends": "../tsconfig.json",
+  "include": [".vitepress/**/*.ts", ".vitepress/**/*.vue", "src/**/*"]
 }

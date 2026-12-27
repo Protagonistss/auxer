@@ -1,36 +1,36 @@
-import type { TUnknownReturnBool } from '../types'
+import type { TUnknownReturnBool } from './types'
 
-const _toString = Object.prototype.toString
+const objectToString = Object.prototype.toString
 
-export const isObject: TUnknownReturnBool = arg => {
-  if (_toString.call(arg) === '[object Object]') {
+export const isObject: TUnknownReturnBool = (arg) => {
+  if (objectToString.call(arg) === '[object Object]') {
     return true
   }
   return false
 }
 
-export const isNull: TUnknownReturnBool = arg => {
-  if (_toString.call(arg) === '[object Null]') {
+export const isNull: TUnknownReturnBool = (arg) => {
+  if (objectToString.call(arg) === '[object Null]') {
     return true
   }
   return false
 }
 
-export const isUndefined: TUnknownReturnBool = arg => {
-  if (_toString.call(arg) === '[object Undefined]') {
+export const isUndefined: TUnknownReturnBool = (arg) => {
+  if (objectToString.call(arg) === '[object Undefined]') {
     return true
   }
   return false
 }
 
-export const isArray: TUnknownReturnBool = arg => {
-  if (_toString.call(arg) === '[object Array]') {
+export const isArray: TUnknownReturnBool = (arg) => {
+  if (objectToString.call(arg) === '[object Array]') {
     return true
   }
   return false
 }
 
-export const isExist: TUnknownReturnBool = arg => {
+export const isExist: TUnknownReturnBool = (arg) => {
   if (isNull(arg)) {
     return false
   }
@@ -43,18 +43,18 @@ export const isExist: TUnknownReturnBool = arg => {
   return true
 }
 
-export const isString: TUnknownReturnBool = arg => {
+export const isString: TUnknownReturnBool = (arg) => {
   return typeof arg === 'string'
 }
 
-export const isNumber: TUnknownReturnBool = arg => {
+export const isNumber: TUnknownReturnBool = (arg) => {
   return typeof arg === 'number'
 }
 
-export const isBool: TUnknownReturnBool = arg => {
+export const isBool: TUnknownReturnBool = (arg) => {
   return typeof arg === 'boolean'
 }
 
-export const isInt: TUnknownReturnBool = arg => {
+export const isInt: TUnknownReturnBool = (arg) => {
   return isNumber(arg) && (arg as number) % 1 === 0
 }

@@ -1,14 +1,15 @@
 <script setup lang="ts"></script>
+
 <template>
-  <Designer />
+  <FlowPlayground />
 </template>
 
 <style>
+/* The editor fills its container, so the page hands it the full viewport. */
+html,
+body,
 #app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-align: center;
-  color: #2c3e50;
+  height: 100%;
+  margin: 0;
 }
 </style>

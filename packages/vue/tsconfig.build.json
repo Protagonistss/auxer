@@ -1,0 +1,6 @@
+// Used by vite-plugin-dts: declarations are generated from the sources only, tests are left out.
+{
+  "extends": "./tsconfig.json",
+  "include": ["src"],
+  "exclude": ["src/**/__tests__/**"]
+}

@@ -1,52 +1,54 @@
 {
   "name": "auxer",
   "version": "0.0.0",
-  "description": "A utils for Designer",
-  "packageManager": "pnpm@6.32.2",
-  "scripts": {
-    "play": "pnpm -C examples dev",
-    "build": "node scripts/build.js",
-    "lint": "npx eslint --ext .ts --fix .",
-    "format": "npx prettier --write .",
-    "docs:dev": "pnpm -C docs dev",
-    "docs:build": "pnpm -C docs build",
-    "test": "vitest",
-    "coverage": "vitest run --coverage"
+  "private": true,
+  "description": "A form designer for Vue",
+  "keywords": [],
+  "homepage": "https://github.com/Protagonistss/auxer#readme",
+  "bugs": {
+    "url": "https://github.com/Protagonistss/auxer/issues"
   },
-  "engines": {
-    "node": ">=v16.14.0"
-  },
+  "license": "MIT",
+  "author": "huangshan <protagonisths@gmail.com> (https://github.com/Protagonistss)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Protagonistss/auxer.git"
   },
-  "keywords": [],
-  "author": "huangshan <protagonisths@gmail.com> (https://github.com/Protagonistss)",
-  "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/Protagonistss/auxer/issues"
+  "type": "module",
+  "scripts": {
+    "play": "pnpm --filter examples dev",
+    "docs:dev": "pnpm --filter docs dev",
+    "docs:build": "pnpm --filter docs build",
+    "build": "pnpm --filter \"@auxer/*\" run build",
+    "typecheck": "tsc -p tsconfig.node.json && pnpm -r run typecheck",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage"
   },
-  "homepage": "https://github.com/Protagonistss/auxer#readme",
   "devDependencies": {
-    "@ithinku/eslint-config-ts": "^0.0.4",
-    "@ithinku/tsconfig": "^0.0.4",
-    "@types/node": "^17.0.21",
-    "@typescript-eslint/eslint-plugin": "^5.13.0",
-    "@typescript-eslint/parser": "^5.13.0",
-    "@vicons/ionicons5": "^0.12.0",
-    "@vue/shared": "^3.2.31",
-    "c8": "^7.11.0",
-    "esbuild": "^0.14.25",
-    "eslint": "^8.10.0",
-    "eslint-config-prettier": "^8.5.0",
-    "eslint-plugin-prettier": "^4.0.0",
-    "minimist": "^1.2.5",
-    "naive-ui": "^2.26.4",
-    "prettier": "^2.5.1",
-    "sass": "^1.49.9",
-    "typescript": "^4.5.4",
-    "unplugin-vue-components": "^0.18.0",
-    "vite": "^2.8.0",
-    "vitest": "^0.6.0"
-  }
+    "@ithinku/oxfmt-config": "^0.1.2",
+    "@ithinku/oxlint-config": "^0.1.0",
+    "@ithinku/tsconfig": "^0.0.8",
+    "@types/node": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "@vue/test-utils": "^2.6.0",
+    "happy-dom": "^21.0.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0",
+    "pnpm": ">=12"
+  },
+  "packageManager": "pnpm@12.31.0"
 }

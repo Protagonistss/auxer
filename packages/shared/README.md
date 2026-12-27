@@ -1,23 +1,20 @@
-<!-- @format -->
-
 # @auxer/shared
 
-# Description
+Type guards and small helpers shared by the [Auxer](https://github.com/Protagonistss/auxer) form designer.
 
-this is utils lib for design platform
+## Install
 
-# Setup
-
-```
-pnpm add @auxer/shared -D
+```bash
+pnpm add @auxer/shared
 ```
 
-# Format
+## Formats
 
-- [x] esm
-- [ ] cjs
+- [x] esm (`dist/index.js`)
+- [x] cjs (`dist/index.cjs`)
+- [x] types (`dist/index.d.ts`, generated from source)
 
-# Contact
+## Contact
 
 huangshan
 

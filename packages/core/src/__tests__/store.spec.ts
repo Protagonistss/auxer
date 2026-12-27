@@ -1,0 +1,289 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { FlowStore, type Change } from '../store'
+import { createRandomFlow } from '../testing'
+
+const setup = () => {
+  const store = new FlowStore()
+  const a = store.addNodeAt('step', { x: 180, y: 132 })
+  const b = store.addNodeAt('step', { x: 480, y: 332 })
+  store.clearHistory()
+  return { store, a, b }
+}
+
+describe('FlowStore nodes', () => {
+  it('creates nodes from their type definition, centered on the requested point', () => {
+    const { store, a } = setup()
+
+    expect(a.type).toBe('step')
+    expect(a.label).toBe('步骤')
+    expect(a.width).toBe(160)
+    expect(a.position).toEqual({ x: 100, y: 100 })
+    expect(store.nodes.size).toBe(2)
+    expect(store.rectOf(a.id)).toEqual({ x: 100, y: 100, width: 160, height: 64 })
+  })
+
+  it('rejects unknown node types and duplicate ids', () => {
+    const store = new FlowStore()
+
+    expect(() => store.addNodeAt('nope', { x: 0, y: 0 })).toThrow(/unknown node type/)
+    store.addNode({ type: 'step', position: { x: 0, y: 0 }, id: 'n1' })
+    expect(() => store.addNode({ type: 'step', position: { x: 0, y: 0 }, id: 'n1' })).toThrow(
+      /duplicate/
+    )
+    expect(store.nodes.size).toBe(1)
+  })
+
+  it('exposes ports as world points', () => {
+    const { store, a } = setup()
+
+    expect(store.portPoint({ node: a.id, port: 'out' })).toEqual({ x: 180, y: 164 })
+    expect(store.portPoint({ node: a.id, port: 'nope' })).toBeNull()
+    expect(store.portPoint({ node: 'missing', port: 'out' })).toBeNull()
+  })
+})
+
+describe('FlowStore history', () => {
+  it('undoes and redoes a property change', () => {
+    const { store, a } = setup()
+    store.updateNode(a.id, { label: 'changed' })
+    expect(store.getNode(a.id)?.label).toBe('changed')
+
+    expect(store.undo()).toBe(true)
+    expect(store.getNode(a.id)?.label).toBe('步骤')
+    expect(store.canUndo).toBe(false)
+    expect(store.canRedo).toBe(true)
+
+    expect(store.redo()).toBe(true)
+    expect(store.getNode(a.id)?.label).toBe('changed')
+    expect(store.canRedo).toBe(false)
+  })
+
+  it('records a whole drag as a single history entry, whatever the number of moves', () => {
+    const { store, a, b } = setup()
+    store.setSelection([a.id, b.id])
+    store.clearHistory()
+
+    store.begin()
+    for (let step = 1; step <= 25; step++) {
+      store.setNodePositions([
+        [a.id, { x: 100 + step, y: 100 + step }],
+        [b.id, { x: 400 + step, y: 300 + step }]
+      ])
+    }
+    store.commit()
+
+    expect(store.getNode(a.id)?.position).toEqual({ x: 125, y: 125 })
+    store.undo()
+    expect(store.getNode(a.id)?.position).toEqual({ x: 100, y: 100 })
+    expect(store.getNode(b.id)?.position).toEqual({ x: 400, y: 300 })
+    expect(store.canUndo).toBe(false)
+    store.redo()
+    expect(store.getNode(b.id)?.position).toEqual({ x: 425, y: 325 })
+  })
+
+  it('rolls a transaction back when it is cancelled or throws', () => {
+    const { store, a } = setup()
+    const before = store.toDocument()
+
+    store.begin()
+    store.updateNode(a.id, { label: 'gone soon' })
+    store.addNodeAt('end', { x: 0, y: 0 })
+    store.cancel()
+    expect(store.toDocument()).toEqual(before)
+
+    expect(() =>
+      store.transaction(() => {
+        store.updateNode(a.id, { label: 'never happens' })
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(store.toDocument()).toEqual(before)
+    expect(store.canUndo).toBe(false)
+  })
+
+  it('removes the edges of a removed node and restores everything on undo', () => {
+    const { store, a, b } = setup()
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected the edge to be created')
+
+    expect(store.removeNode(a.id)).toBe(true)
+    expect(store.nodes.size).toBe(1)
+    expect(store.edges.size).toBe(0)
+
+    store.undo()
+    expect(store.getNode(a.id)).toEqual(a)
+    expect(store.getNode(b.id)).toEqual(b)
+    expect(store.getEdge(edge.id)).toEqual(edge)
+  })
+
+  it('forgets the redo stack once something new happens', () => {
+    const { store, a } = setup()
+    store.updateNode(a.id, { label: 'one' })
+    store.undo()
+    store.updateNode(a.id, { label: 'two' })
+    expect(store.canRedo).toBe(false)
+  })
+})
+
+describe('FlowStore edges', () => {
+  it('connects existing ports of two different nodes once', () => {
+    const { store, a, b } = setup()
+    const source = { node: a.id, port: 'out' }
+    const target = { node: b.id, port: 'in' }
+
+    expect(store.connect(source, target)).not.toBeNull()
+    expect(store.connect(source, target)).toBeNull()
+    expect(store.connect({ node: a.id, port: 'out' }, { node: a.id, port: 'in' })).toBeNull()
+    expect(store.connect({ node: a.id, port: 'nope' }, target)).toBeNull()
+    expect(store.connect(source, { node: b.id, port: 'nope' })).toBeNull()
+    expect(store.edges.size).toBe(1)
+    expect(store.connectedEdges(a.id)).toHaveLength(1)
+    expect(store.connectedEdges(b.id)).toHaveLength(1)
+  })
+
+  it('undoes removing an edge', () => {
+    const { store, a, b } = setup()
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected the edge to be created')
+
+    expect(store.removeEdge(edge.id)).toBe(true)
+    expect(store.edges.size).toBe(0)
+    store.undo()
+    expect(store.getEdge(edge.id)).toEqual(edge)
+  })
+})
+
+describe('FlowStore selection', () => {
+  it('ignores unknown ids and deletes what is selected', () => {
+    const { store, a, b } = setup()
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected the edge to be created')
+
+    store.setSelection([a.id, 'ghost'])
+    expect([...store.selection]).toEqual([a.id])
+    store.addToSelection([b.id])
+    store.toggleInSelection(a.id)
+    expect([...store.selection]).toEqual([b.id])
+
+    store.selectAll()
+    expect(store.selection.size).toBe(3)
+    expect(store.deleteSelection()).toBe(3)
+    expect(store.nodes.size).toBe(0)
+    expect(store.edges.size).toBe(0)
+    expect(store.selection.size).toBe(0)
+    expect(store.getEdge(edge.id)).toBeUndefined()
+  })
+
+  it('drops a removed node from the selection and from the hover', () => {
+    const { store, a } = setup()
+    store.setSelection([a.id])
+    store.setHover({ kind: 'node', id: a.id })
+
+    store.removeNode(a.id)
+    expect(store.selection.size).toBe(0)
+    expect(store.hover).toBeNull()
+  })
+})
+
+describe('FlowStore documents and queries', () => {
+  it('round-trips through a document and resets the history', () => {
+    const { store, a, b } = setup()
+    store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    store.panBy(10, 10)
+    const document = store.toDocument()
+
+    const restored = new FlowStore()
+    restored.load(JSON.parse(JSON.stringify(document)) as typeof document)
+    expect(restored.toDocument()).toEqual(document)
+    expect(restored.canUndo).toBe(false)
+
+    restored.removeNode(a.id)
+    restored.load(document)
+    expect(restored.canUndo).toBe(false)
+    expect(restored.toDocument()).toEqual(document)
+  })
+
+  it('finds the nodes in an area, also after they moved', () => {
+    const { store, a, b } = setup()
+
+    expect(
+      store.queryNodes({ x: 0, y: 0, width: 300, height: 300 }).map((node) => node.id)
+    ).toEqual([a.id])
+    store.updateNode(b.id, { position: { x: 150, y: 150 } })
+    expect(
+      store
+        .queryNodes({ x: 0, y: 0, width: 300, height: 300 })
+        .map((node) => node.id)
+        .toSorted()
+    ).toEqual([a.id, b.id].toSorted())
+    expect(store.contentBounds()).toEqual({ x: 100, y: 100, width: 210, height: 114 })
+  })
+
+  it('caches edge geometry until something it depends on changes', () => {
+    const { store, a, b } = setup()
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected the edge to be created')
+
+    const first = store.edgeGeometry(edge.id)
+    store.panBy(100, 0)
+    store.setSelection([a.id])
+    expect(store.edgeGeometry(edge.id)).toBe(first)
+
+    store.updateNode(a.id, { position: { x: 120, y: 100 } })
+    const second = store.edgeGeometry(edge.id)
+    expect(second).not.toBe(first)
+    expect(second?.start).toEqual({ x: 200, y: 164 })
+  })
+})
+
+describe('FlowStore change notifications', () => {
+  it('emits one change per kind after a transaction, listing the affected ids', () => {
+    const { store, a, b } = setup()
+    const changes: Change[] = []
+    store.subscribe((change) => changes.push(change))
+
+    store.transaction(() => {
+      const c = store.addNodeAt('end', { x: 0, y: 0 })
+      store.connect({ node: b.id, port: 'out' }, { node: c.id, port: 'in' })
+      store.setSelection([a.id])
+    })
+
+    expect(changes.map((change) => change.type)).toEqual(['nodes', 'edges', 'selection', 'history'])
+    expect(changes[0]?.ids).toEqual([expect.any(String)])
+    expect(changes[1]?.ids).toHaveLength(1)
+  })
+
+  it('does not report no-ops', () => {
+    const { store, a } = setup()
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    store.setHover(null)
+    store.updateNode(a.id, { label: a.label })
+    store.clearSelection()
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
+
+describe('createRandomFlow', () => {
+  it('is deterministic and only wires ports that exist', () => {
+    const first = createRandomFlow({ layers: 20, columns: 10 })
+    const second = createRandomFlow({ layers: 20, columns: 10 })
+
+    expect(first.nodes).toHaveLength(200)
+    expect(first.nodes.map((node) => node.position)).toEqual(
+      second.nodes.map((node) => node.position)
+    )
+    expect(first.edges.length).toBeGreaterThan(0)
+    expect(first.edges.length).toBeLessThanOrEqual(190)
+
+    const store = new FlowStore()
+    store.load(first)
+    for (const edge of store.edges.values()) {
+      expect(store.portDefinition(edge.source)).toBeDefined()
+      expect(store.portDefinition(edge.target)).toBeDefined()
+      expect(store.edgeGeometry(edge.id)).not.toBeNull()
+    }
+  })
+})

@@ -1,6 +1,0 @@
-.github/*
-**/dist/**
-**/node_modules/**
-*-lock.**
-.prettierrc.*
-coverage/*
