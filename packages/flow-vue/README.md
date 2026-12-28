@@ -32,7 +32,8 @@ new node behind the selected one.
 
 - `FlowCanvas` renders on demand: it draws a frame when something changed and never otherwise.
   It accepts plain pointer, wheel and keyboard input and owns the `FlowController`.
-- `NodePalette`, `FlowToolbar`, `FlowHud` can be used on their own, or replaced.
+- `NodePalette`, `FlowToolbar`, `FlowHud` can be used on their own, or replaced. They are plain
+  elements styled with CSS variables (`--flow-accent`) and depend on no component library.
 - `useFlowStore()`, `useFlowController()`, `useViewport()`, `useSelection()`, `useHistory()`,
   `useCounts()` are reactive views on the store for your own panels.
 

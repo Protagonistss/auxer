@@ -358,9 +358,6 @@ importers:
       '@vitejs/plugin-vue':
         specifier: 'catalog:'
         version: 6.1.2(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.48(typescript@6.0.3))
-      naive-ui:
-        specifier: 'catalog:'
-        version: 2.45.3(vue@3.5.48(typescript@6.0.3))
       sass-embedded:
         specifier: 'catalog:'
         version: 1.109.0
