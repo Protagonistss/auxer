@@ -929,9 +929,9 @@ export class FlowStore {
   }
 
   /** Show the whole diagram inside a canvas of `size`. */
-  fitView(size: Size, padding?: number): void {
+  fitView(size: Size, padding?: number, maxZoom?: number): void {
     const bounds = this.contentBounds()
-    this.setViewport(bounds ? fitViewport(bounds, size, padding) : { x: 0, y: 0, zoom: 1 })
+    this.setViewport(bounds ? fitViewport(bounds, size, padding, maxZoom) : { x: 0, y: 0, zoom: 1 })
   }
 
   /* ------------------------------------------------------------------------------------------------

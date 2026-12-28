@@ -1,7 +1,7 @@
 import { rectFromPoints } from '../math/rect'
 import { screenToWorld } from '../math/viewport'
 import type { FlowStore, Hover } from '../store'
-import type { EdgeEndpoint, FlowNode, Point, Rect, Size, Viewport } from '../types'
+import type { EdgeEndpoint, FlowEdge, FlowNode, Point, Rect, Size, Viewport } from '../types'
 import { FlowClipboard } from './clipboard'
 import { hitTest } from './hitTest'
 import {
@@ -53,6 +53,8 @@ export interface ControllerHost {
   requestRender(): void
   /** Invoked on double-click of a node or edge so the UI host can open an inline label editor. */
   onEditRequest?(target: EditTarget): void
+  /** Invoked after the user connected two ports by dragging, with the edge that was created. */
+  onConnect?(edge: FlowEdge): void
 }
 
 export interface ControllerOptions {
@@ -60,6 +62,8 @@ export interface ControllerOptions {
   panOnDrag?: boolean
   /** When `true`, panning, zooming, hover and selection still work, while edits are blocked. */
   readonly?: boolean
+  /** Whether the user may pan at all (middle button, hand tool, space-drag, background drag). Default `true`; turn it off when the host owns the viewport, e.g. to keep the diagram fitted. */
+  pan?: boolean
   /** Enable smart alignment snapping & visual guide lines while dragging. Defaults to `true`. */
   snap?: boolean
   /** Optional world-unit grid snap size applied when no neighbor alignment hits. Defaults to `0`. */
@@ -128,6 +132,7 @@ export class FlowController {
   tool: Tool = 'select'
   cursor: Cursor = 'default'
   readonly: boolean
+  pan: boolean
   snap: boolean
   gridSize: number
 
@@ -151,6 +156,7 @@ export class FlowController {
     {
       panOnDrag = true,
       readonly = false,
+      pan = true,
       snap = true,
       gridSize = 0,
       clipboard
@@ -161,6 +167,7 @@ export class FlowController {
     this.clipboard = clipboard ?? new FlowClipboard()
     this.#panOnDrag = panOnDrag
     this.readonly = readonly
+    this.pan = pan
     this.snap = snap
     this.gridSize = gridSize
   }
@@ -212,6 +219,14 @@ export class FlowController {
     }
     this.readonly = readonly
     this.#hoverResize = null
+    this.#refreshCursor()
+    this.#changed()
+  }
+
+  setPan(pan: boolean): void {
+    if (this.pan === pan) return
+    if (!pan && this.mode === 'panning') this.cancelGesture()
+    this.pan = pan
     this.#refreshCursor()
     this.#changed()
   }
@@ -271,7 +286,7 @@ export class FlowController {
       return
     }
 
-    if (event.shiftKey || !this.#panOnDrag) this.#startMarquee(pointer, event.shiftKey)
+    if (event.shiftKey || !this.#panOnDrag || !this.pan) this.#startMarquee(pointer, event.shiftKey)
     else this.#startPan(pointer)
   }
 
@@ -374,8 +389,10 @@ export class FlowController {
         if (connecting && this.#pointer) {
           const world = screenToWorld(this.store.viewport, this.#pointer)
           const hit = hitTest(this.store, world, this.store.viewport.zoom)
-          if (hit?.kind === 'port')
-            this.store.connect(connecting.from, { node: hit.node, port: hit.port })
+          if (hit?.kind === 'port') {
+            const edge = this.store.connect(connecting.from, { node: hit.node, port: hit.port })
+            if (edge) this.#host.onConnect?.(edge)
+          }
         }
         break
       }
@@ -499,8 +516,9 @@ export class FlowController {
     this.store.zoomAt({ x: size.width / 2, y: size.height / 2 }, factor)
   }
 
-  fitView(): void {
-    this.store.fitView(this.#host.getSize(), 64)
+  /** Show all content; `maxZoom` caps how far small content is blown up. */
+  fitView(maxZoom?: number): void {
+    this.store.fitView(this.#host.getSize(), 64, maxZoom)
   }
 
   copySelection(): boolean {
@@ -540,6 +558,7 @@ export class FlowController {
   }
 
   #startPan(pointer: Point): void {
+    if (!this.pan) return
     this.#pan = { start: pointer, viewport: { ...this.store.viewport } }
     this.#setMode('panning')
   }

@@ -40,8 +40,14 @@ export const visibleWorldRect = (viewport: Viewport, size: Size): Rect => ({
   height: size.height / viewport.zoom
 })
 
-/** A viewport that shows all of `bounds` inside `size`, with `padding` screen pixels around it. */
-export const fitViewport = (bounds: Rect, size: Size, padding = 48): Viewport => {
+/** A viewport that shows all of `bounds` inside `size`, with `padding` screen pixels around it.
+ * `maxZoom` keeps small content from being blown up; `1` fits like an image with `max-width: 100%`. */
+export const fitViewport = (
+  bounds: Rect,
+  size: Size,
+  padding = 48,
+  maxZoom = MAX_ZOOM
+): Viewport => {
   const available = {
     width: Math.max(1, size.width - padding * 2),
     height: Math.max(1, size.height - padding * 2)
@@ -52,7 +58,7 @@ export const fitViewport = (bounds: Rect, size: Size, padding = 48): Viewport =>
       available.height / Math.max(bounds.height, 1)
     ),
     MIN_ZOOM,
-    MAX_ZOOM
+    maxZoom
   )
   return {
     zoom,

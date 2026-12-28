@@ -221,6 +221,61 @@ describe('FlowController', () => {
     expect(controller.cursor).toBe('default')
   })
 
+  it('does not pan while panning is disabled, whatever the gesture', () => {
+    const store = new FlowStore()
+    store.addNodeAt('step', { x: 180, y: 132 })
+    const controller = new FlowController(
+      { store, getSize: () => ({ width: 800, height: 600 }), requestRender: vi.fn() },
+      { pan: false }
+    )
+    const before = { ...store.viewport }
+
+    // A background drag selects instead; the hand tool and the middle button do nothing at all.
+    controller.pointerDown(pointer(700, 500))
+    expect(controller.mode).toBe('marquee')
+    controller.pointerUp()
+    for (const gesture of [
+      { button: 0, buttons: 1, tool: 'hand' as const },
+      { button: 1, buttons: 4, tool: 'select' as const }
+    ]) {
+      controller.setTool(gesture.tool)
+      controller.pointerDown(
+        pointer(700, 500, { button: gesture.button, buttons: gesture.buttons })
+      )
+      controller.pointerMove(
+        pointer(650, 450, { button: gesture.button, buttons: gesture.buttons })
+      )
+      controller.pointerUp()
+    }
+    expect(store.viewport).toEqual(before)
+
+    controller.setPan(true)
+    controller.setTool('hand')
+    controller.pointerDown(pointer(700, 500))
+    controller.pointerMove(pointer(650, 450))
+    controller.pointerUp()
+    expect(store.viewport).not.toEqual(before)
+  })
+
+  it('reports a finished connection to the host', () => {
+    const store = new FlowStore()
+    store.addNodeAt('step', { x: 180, y: 132 })
+    store.addNodeAt('step', { x: 480, y: 332 })
+    const onConnect = vi.fn()
+    const controller = new FlowController({
+      store,
+      getSize: () => ({ width: 800, height: 600 }),
+      requestRender: vi.fn(),
+      onConnect
+    })
+
+    controller.pointerDown(pointer(180, 164))
+    controller.pointerMove(pointer(480, 300))
+    controller.pointerUp()
+
+    expect(onConnect).toHaveBeenCalledExactlyOnceWith([...store.edges.values()][0])
+  })
+
   it('zooms and fits on request', () => {
     const { store, controller } = setup()
 

@@ -57,6 +57,17 @@ describe('viewport math', () => {
     })
   })
 
+  it('does not blow up small content beyond maxZoom', () => {
+    const bounds = { x: 100, y: 100, width: 200, height: 100 }
+    const size = { width: 1200, height: 800 }
+    const fitted = fitViewport(bounds, size, 50, 1)
+
+    expect(fitted.zoom).toBe(1)
+    // Centered at 100%.
+    expect(worldToScreen(fitted, { x: 200, y: 150 })).toEqual({ x: 600, y: 400 })
+    expect(fitViewport(bounds, size, 50).zoom).toBeGreaterThan(1)
+  })
+
   it('fits bounds into the canvas with padding', () => {
     const bounds = { x: 100, y: 100, width: 1000, height: 400 }
     const size = { width: 1200, height: 800 }
