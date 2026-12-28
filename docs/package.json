@@ -11,6 +11,10 @@
     "preview": "vitepress preview",
     "typecheck": "vue-tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "@auxer/flow": "workspace:*",
+    "@auxer/flow-vue": "workspace:*"
+  },
   "devDependencies": {
     "sass-embedded": "catalog:",
     "typescript": "catalog:",

@@ -283,6 +283,13 @@ importers:
         version: 3.4.5(typescript@6.0.3)
 
   docs:
+    dependencies:
+      '@auxer/flow':
+        specifier: workspace:*
+        version: link:../packages/flow
+      '@auxer/flow-vue':
+        specifier: workspace:*
+        version: link:../packages/flow-vue
     devDependencies:
       sass-embedded:
         specifier: 'catalog:'

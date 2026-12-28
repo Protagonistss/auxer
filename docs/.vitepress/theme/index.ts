@@ -1,11 +1,11 @@
 import type { Theme } from 'vitepress'
 import DefaultTheme from 'vitepress/theme'
 
-import Entry from '../../src/components/Entry.vue'
+import FlowHeroDemo from '../../src/components/FlowHeroDemo.vue'
 
 export default {
   extends: DefaultTheme,
   enhanceApp({ app }) {
-    app.component('Entry', Entry)
+    app.component('FlowHeroDemo', FlowHeroDemo)
   }
 } satisfies Theme
