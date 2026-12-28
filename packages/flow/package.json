@@ -1,14 +1,49 @@
 {
   "name": "@auxer/flow",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Headless flow-chart engine: data model, store with history, interaction, spatial index, auto-layout and Canvas/SVG renderers",
+  "keywords": [
+    "canvas",
+    "diagram",
+    "flowchart",
+    "graph",
+    "layout",
+    "state-machine",
+    "svg"
+  ],
   "license": "MIT",
+  "author": "huangshan <protagonisths@gmail.com> (https://github.com/Protagonistss)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Protagonistss/auxer.git",
+    "directory": "packages/flow"
+  },
+  "files": [
+    "dist"
+  ],
   "type": "module",
+  "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./testing": "./src/testing.ts",
+    ".": {
+      "auxer:source": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "auxer:source": {
+        "types": "./src/testing.ts",
+        "default": "./src/testing.ts"
+      },
+      "types": "./dist/types/testing.d.ts",
+      "import": "./dist/testing.js"
+    },
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "vite build",

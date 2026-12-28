@@ -471,7 +471,7 @@ const place = (
  * - Converges multi-source edges sharing a `groupId` into one shared `junction` point.
  * - Assigns ranks by longest path from roots; unreachable nodes are grouped at the end.
  * - Reduces crossings with two-pass barycenter ordering.
- * - Supports responsive `'LR'` -> `'TB'` fallback when `autoSwitchWidth` is supplied.
+ * - Supports a responsive `'LR'` to `'TB'` fallback when `autoSwitchWidth` is supplied.
  */
 export const computeLayeredLayout = (
   graph: LayoutGraph,

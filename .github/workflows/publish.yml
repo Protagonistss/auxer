@@ -1,0 +1,45 @@
+name: Publish
+
+# Publishes @auxer/flow and @auxer/flow-vue to npm, in lockstep: both packages always share a version.
+# Triggered by a GitHub Release, or by hand with a dry run first. The token lives in the repository
+# secret `npm_token` (an npm "Automation" token of an account that may publish to the @auxer scope).
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, check and pack without uploading'
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm/action-setup reads the version from the "packageManager" field.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org/
+
+      - run: pnpm install --frozen-lockfile
+
+      # The same gates as CI, so a release can never ship what CI would have rejected.
+      - run: pnpm boundaries
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm api:check
+
+      # workspace:* and catalog: specifiers are replaced by their resolved versions on the way out.
+      - run: pnpm --filter @auxer/flow --filter @auxer/flow-vue pack
+      - run: pnpm --filter @auxer/flow --filter @auxer/flow-vue publish --access public --no-git-checks
+        if: ${{ github.event_name == 'release' || !inputs.dry_run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.npm_token }}

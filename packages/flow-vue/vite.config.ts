@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
 
 export default defineConfig({
-  plugins: [vue(), dts({ tsconfigPath: './tsconfig.build.json' })],
+  plugins: [vue(), dts({ tsconfigPath: './tsconfig.build.json', outDirs: 'dist/types' })],
   build: {
     lib: {
       entry: fileURLToPath(new URL('./src/index.ts', import.meta.url)),
@@ -13,9 +13,9 @@ export default defineConfig({
       fileName: 'index',
       cssFileName: 'style'
     },
-    // The host brings Vue and the component library; everything else is bundled.
+    // The host brings Vue; the engine and the drag-and-drop runtime are dependencies of their own.
     rolldownOptions: {
-      external: ['vue', 'naive-ui']
+      external: ['vue', '@auxer/flow', '@atlaskit/pragmatic-drag-and-drop']
     }
   }
 })

@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 import dts from 'vite-plugin-dts'
 
 export default defineConfig({
-  plugins: [dts({ tsconfigPath: './tsconfig.build.json' })],
+  plugins: [dts({ tsconfigPath: './tsconfig.build.json', outDirs: 'dist/types' })],
   build: {
     lib: {
       entry: {

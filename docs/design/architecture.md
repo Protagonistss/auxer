@@ -46,7 +46,7 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 - 两个渲染器必须渲染同一组语义（Canvas / SVG 平价）。不提供任意自绘，否则平价和标准都保不住。
 - 颜色、字号全部走 token：画布部分是 `CanvasTheme`，HTML 部分是 CSS 变量，目前只有 `--flow-accent`。绑定层不内置任何 UI 库样式。
 
-状态：已有。`appearance` / `accent` 进 store、历史与文档；Canvas 与 SVG 双后端实现；SVG 有结构测试。双后端平价的自动化对比（契约测试）是**目标**。
+状态：已有。`appearance` / `accent` 进 store、历史与文档；Canvas 与 SVG 双后端实现；SVG 有结构测试。两个后端画出的文字一致性有测试。
 
 ### 4. 事件：绑定无关、命名固定
 
@@ -65,14 +65,16 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 ## 质量保障
 
-| 保障           | 做法                                                                               | 状态               |
-| -------------- | ---------------------------------------------------------------------------------- | ------------------ |
-| 分层规则       | `pnpm boundaries`，CI 必跑                                                         | 已有               |
-| 内核无 DOM     | `tsc -p tsconfig.headless.json`，CI 必跑                                           | 已有               |
-| 布局确定性     | 同一输入 → 同一输出的快照测试；性质测试：节点不重叠、标签不压节点、bounds 包含全部 | 目标               |
-| 双后端平价     | 同一 `FlowFrame` 的 SVG 结构快照 + Canvas 冒烟                                     | 目标               |
-| API 不被悄悄改 | `tsc` 导出 `.d.ts` 到 `api/` 快照，CI 比对                                         | 目标               |
-| 版本           | `@auxer/*` 锁步发版，semver；`FlowDocument.version` 独立演进                       | 目标（首次发布起） |
+| 保障           | 做法                                                                                                                                | 状态 |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 分层规则       | `pnpm boundaries`，CI 必跑                                                                                                          | 已有 |
+| 内核无 DOM     | `tsc -p tsconfig.headless.json`，CI 必跑                                                                                            | 已有 |
+| 布局确定性     | 同一输入 → 同一输出；性质测试：节点不重叠、节点与 waypoints 都在 bounds 内（流程示例与状态机两个样本 × LR/TB）                      | 已有 |
+| 双后端平价     | 同一 `FlowFrame`，Canvas 与 SVG 画出的全部文字一致（节点标签、边标签及明细行、徽标）                                                | 已有 |
+| API 不被悄悄改 | api-extractor 的公开 API 报告 `api/*.api.md`；`pnpm api` 更新，CI 跑 `pnpm api:check` 比对                                          | 已有 |
+| 版本           | `@auxer/*` 锁步发版，semver，从 0.1.0 起；`FlowDocument.version` 独立演进                                                           | 已有 |
+| 分发           | npm 公开发布（MIT），ESM + 单文件 `.d.ts`（api-extractor 卷动）；包的 `exports` 默认指向 dist，仓库内经 `auxer:source` 条件消费源码 | 已有 |
+| 发布           | GitHub Release 或手动触发 `publish.yml`，先过与 CI 相同的门禁，`workflow_dispatch` 默认 dry-run                                     | 已有 |
 
 ## 明确不做的
 
@@ -96,4 +98,4 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 - [x] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
 - [x] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
 - [x] **M3 状态机适配**：`createStateMachine(spec)` / `applyStateMachine(store, spec)`，用工作台的真实规格形状（`states` / `initial` / `transitions{ from | from[], to, action, roles, visibleOn }`）验证，与现有状态图设计稿逐项对照。
-- [ ] **M4 发布**：API 快照与布局快照进 CI；`@auxer/flow` 与 `@auxer/flow-vue` 首发。
+- [x] **M4 发布**：API 报告、布局性质测试、双后端文字平价测试进 CI；发布工作流就位；首发由 GitHub Release 触发。

@@ -7,6 +7,8 @@ import { join, posix, relative, resolve, sep } from 'node:path'
 const ROOT = resolve(import.meta.dirname, '..')
 const FLOW_SRC = 'packages/flow/src'
 const CORE_BARREL = `${FLOW_SRC}/core.ts`
+/** The `@auxer/flow/testing` entry is public API as well, so tests may use its fixtures. */
+const TESTING_ENTRY = `${FLOW_SRC}/testing.ts`
 const FLOW_ENTRY = `${FLOW_SRC}/index.ts`
 const PLUGINS = [`${FLOW_SRC}/layout/`, `${FLOW_SRC}/renderer/`]
 const ADAPTERS = `${FLOW_SRC}/adapters/`
@@ -35,8 +37,10 @@ const layers = [
     name: 'L1 plugins (layout, renderer)',
     includes: (file) => PLUGINS.some((dir) => under(file, dir)),
     packages: [],
-    // Plugins see the core through its barrel only, and never each other.
-    reaches: (file, target) => inSamePlugin(file, target) || target === CORE_BARREL
+    // Plugins see the core through its barrel only, and never each other; their tests may use the
+    // public testing fixtures.
+    reaches: (file, target, isTest) =>
+      inSamePlugin(file, target) || target === CORE_BARREL || (isTest && target === TESTING_ENTRY)
   },
   {
     name: 'L1 adapters (state machine)',
@@ -72,7 +76,7 @@ for (const file of walk(join(ROOT, 'packages'))) {
     const line = source.slice(0, index).split('\n').length
     const target = resolveRelative(file, specifier)
     if (target) {
-      if (!layer.reaches(file, target)) {
+      if (!layer.reaches(file, target, isTest)) {
         violations.push(
           `${file}:${line}  ${layer.name} may not reach ${target} (via '${specifier}')`
         )

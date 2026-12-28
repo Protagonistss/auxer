@@ -6,6 +6,8 @@
     "moduleDetection": "force",
     "types": ["vite/client"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    // Inside the repo the @auxer packages resolve to their TypeScript source; outside, to dist.
+    "customConditions": ["auxer:source"],
     "noEmit": true
   },
   "files": []

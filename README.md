@@ -15,10 +15,11 @@ Vue 3 bindings. It views and edits diagrams with tens of thousands of nodes smoo
 
 Auxer is framework-agnostic: the engine has no UI framework dependency, and `@auxer/flow-vue` is
 the only package that binds one — to Vue and nothing else, no component library. Both `@auxer/*`
-packages are private and resolve to their TypeScript source, so the playground and tests use them
-without a build step. New domains get a sibling package (`@auxer/<domain>`, plus `<domain>-<framework>`
-bindings); shared code is only extracted once two domains actually duplicate it. The layering rules
-and contracts live in [docs/design/architecture.md](./docs/design/architecture.md).
+packages are published to npm in lockstep; inside the repo their `exports` resolve to the TypeScript
+source through the `auxer:source` condition, so the playground and tests use them without a build
+step. New domains get a sibling package (`@auxer/<domain>`, plus `<domain>-<framework>` bindings);
+shared code is only extracted once two domains actually duplicate it. The layering rules and
+contracts live in [docs/design/architecture.md](./docs/design/architecture.md).
 
 ## Getting started
 
@@ -39,6 +40,7 @@ pnpm docs:dev    # documentation on http://localhost:3100
 | `pnpm typecheck`                    | Type-check every workspace package                                                       |
 | `pnpm lint` / `pnpm lint:fix`       | Lint with oxlint (`@ithinku/oxlint-config`)                                              |
 | `pnpm boundaries`                   | Check the layering rules of [docs/design/architecture.md](./docs/design/architecture.md) |
+| `pnpm api` / `pnpm api:check`       | Rewrite / verify the public API reports in `api/` (CI fails on an unreviewed API change) |
 | `pnpm format` / `pnpm format:check` | Format with oxfmt (`@ithinku/oxfmt-config`)                                              |
 | `pnpm test` / `pnpm test:watch`     | Run the Vitest suite                                                                     |
 | `pnpm coverage`                     | Vitest with V8 coverage                                                                  |
@@ -59,7 +61,8 @@ frame limit and see the real cost of a frame.
   `@auxer/flow` is checked twice: the whole package with DOM types for the Canvas renderer, and
   everything outside `src/renderer` against `lib: ES2023 + WebWorker` only (`tsconfig.headless.json`),
   so the engine core keeps running in Web Workers and Node.
-- **Build**: Vite 8 (library mode) and `vite-plugin-dts`.
+- **Build**: Vite 8 (library mode) and `vite-plugin-dts`; `api-extractor` rolls the declarations of
+  each entry into one file and keeps the public API report in `api/`.
 - **Lint / format**: oxlint and oxfmt, configured in `oxlint.config.ts` and `oxfmt.config.ts`.
 - **Tests**: Vitest in happy-dom, with `@vue/test-utils` for components. Tests live next to the code
   in `__tests__` folders.
