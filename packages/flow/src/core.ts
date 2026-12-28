@@ -22,7 +22,7 @@ export {
 } from './math/viewport'
 
 export { SpatialHashGrid, type SpatialHashGridOptions, type SpatialIndex } from './spatial/grid'
-export { NodeTypeRegistry, defaultNodeTypes } from './node-types'
+export { NodeTypeRegistry, defaultNodeTypes, type NodeTypeRegistryListener } from './node-types'
 export { nodeContainsPoint, nodeRect, portAnchor } from './geometry/node'
 export {
   computeEdgeGeometry,
@@ -46,6 +46,7 @@ export {
 
 export {
   FlowStore,
+  validateDocument,
   type ApplyLayoutOptions,
   type Change,
   type ChangeType,
@@ -55,7 +56,8 @@ export {
   type Hover,
   type Listener,
   type NodeInput,
-  type NodePatch
+  type NodePatch,
+  type TransactionOptions
 } from './store'
 
 export {
@@ -64,11 +66,12 @@ export {
   type ControllerOptions,
   type Cursor,
   type EditTarget,
-  type InteractionMode,
+  type GestureState,
   type KeyInfo,
   type Overlay,
   type PointerInfo,
   type Tool,
+  type WheelBehavior,
   type WheelInfo
 } from './interaction/controller'
 export { FlowClipboard, type ClipboardSnapshot } from './interaction/clipboard'

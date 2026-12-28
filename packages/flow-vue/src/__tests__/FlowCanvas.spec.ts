@@ -1,7 +1,7 @@
 import { FlowStore } from '@auxer/flow'
 import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 
 import { provideFlow } from '../context'
 import FlowCanvas, {
@@ -9,6 +9,8 @@ import FlowCanvas, {
   type InteractionMode,
   type ViewportMode
 } from '../FlowCanvas.vue'
+import FlowEditor from '../FlowEditor.vue'
+import { zhCN } from '../locale'
 
 interface SetupOptions {
   interaction?: InteractionMode
@@ -210,5 +212,75 @@ describe('FlowCanvas interaction', () => {
     const interactive = setup({ interaction: 'select' })
     await painted()
     expect(interactive.wrapper.find('svg').attributes('role')).toBe('group')
+  })
+
+  it('works standalone without provideFlow() and hot-updates theme without recreating controller', async () => {
+    const store = new FlowStore()
+    store.addNodeAt('step', { x: 180, y: 132 })
+    const theme = ref({ background: '#ffffff' })
+
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          return () => h(FlowCanvas, { store, backend: 'svg', theme: theme.value })
+        }
+      }),
+      { attachTo: document.body }
+    )
+
+    const canvas = wrapper.findComponent(FlowCanvas)
+    const handle = canvas.vm as unknown as FlowCanvasHandle
+    const initialController = handle.getController()
+    expect(initialController).not.toBeNull()
+
+    theme.value = { background: '#202020' }
+    await nextTick()
+    await painted()
+
+    expect(handle.getController()).toBe(initialController)
+    expect(wrapper.find('svg rect').attributes('fill')).toBe('#202020')
+    wrapper.unmount()
+  })
+
+  it('FlowEditor forwards events, localizes chrome and updates NodePalette reactively', async () => {
+    const store = new FlowStore()
+    const a = store.addNodeAt('step', { x: 180, y: 132 })
+    store.clearHistory()
+
+    const wrapper = mount(FlowEditor, {
+      props: { store, backend: 'svg', minimap: false, messages: zhCN },
+      attachTo: document.body
+    })
+
+    expect(wrapper.find('.flow-palette__header').text()).toBe('节点')
+    const beforeCount = wrapper.findAll('.flow-palette-item').length
+    store.nodeTypes.define({
+      type: 'custom',
+      label: 'Custom',
+      shape: 'circle',
+      width: 60,
+      height: 60,
+      ports: []
+    })
+    await nextTick()
+    expect(wrapper.findAll('.flow-palette-item')).toHaveLength(beforeCount + 1)
+
+    const surface = wrapper.find('.flow-surface')
+    await surface.trigger('pointerdown', {
+      pointerId: 1,
+      clientX: 180,
+      clientY: 120,
+      button: 0,
+      buttons: 1
+    })
+    await surface.trigger('pointerup', {
+      pointerId: 1,
+      clientX: 180,
+      clientY: 120,
+      button: 0,
+      buttons: 0
+    })
+    expect(wrapper.emitted('selectChange')?.at(-1)?.[0]).toEqual([a.id])
+    wrapper.unmount()
   })
 })

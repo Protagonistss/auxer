@@ -2,21 +2,23 @@
 import type { NodeTypeDefinition } from '@auxer/flow'
 import { computed, useTemplateRef } from 'vue'
 
-import { useFlow } from './context'
+import { useFlowOptional } from './context'
 import { useNodeTypeDraggable } from './dragAndDrop'
+import { enUS } from './locale'
 
 const props = defineProps<{
   definition: NodeTypeDefinition
 }>()
 
-const { controller } = useFlow()
+const flow = useFlowOptional()
+const messages = computed(() => flow?.messages.value ?? enUS)
 const root = useTemplateRef<HTMLElement>('root')
 useNodeTypeDraggable(root, () => props.definition.type)
 
 const shapeClass = computed(() => `is-${props.definition.shape}`)
 
 /** Clicking (or tapping) adds the node in the middle of the view, for when dragging is awkward. */
-const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
+const onClick = () => flow?.controller.value?.addNodeAtCenter(props.definition.type)
 </script>
 
 <template>
@@ -25,7 +27,7 @@ const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
     class="flow-palette-item"
     role="button"
     tabindex="0"
-    :aria-label="`添加${definition.label}`"
+    :aria-label="messages.palette.addNode(definition.label)"
     @click="onClick"
     @keydown.enter.prevent="onClick"
   >
@@ -39,6 +41,8 @@ const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
 </template>
 
 <style scoped lang="scss">
+$accent: var(--auxer-accent, var(--flow-accent, #18a058));
+
 .flow-palette-item {
   display: flex;
   flex-direction: column;
@@ -55,8 +59,7 @@ const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
     outline: none;
   }
 
-  // Set by pragmatic-drag-and-drop on the element that is being dragged.
-  &[data-pdnd-dragging='true'] {
+  &[data-auxer-dragging='true'] {
     opacity: 0.4;
   }
 }
@@ -65,8 +68,8 @@ const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
   display: block;
   width: 48px;
   max-height: 34px;
-  border: 1.5px solid rgb(24 160 88 / 70%);
-  background: #fff;
+  border: 1.5px solid color-mix(in srgb, $accent 70%, transparent);
+  background: var(--auxer-surface, #fff);
 
   &.is-pill {
     border-radius: 999px;
@@ -86,6 +89,6 @@ const onClick = () => controller.value?.addNodeAtCenter(props.definition.type)
 
 .flow-palette-item__label {
   font-size: 12px;
-  color: rgb(0 0 0 / 65%);
+  color: var(--auxer-text-muted, rgb(0 0 0 / 65%));
 }
 </style>

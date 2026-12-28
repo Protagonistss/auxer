@@ -24,7 +24,8 @@ import {
   NODE_LABEL_SIZE,
   SIMPLE_SHAPE_ZOOM,
   edgeVisualStyle,
-  estimateBadgeWidth
+  estimateBadgeWidth,
+  estimateTextWidth
 } from '../lod'
 import type { FlowRenderer } from '../renderer'
 import { resolveTheme, type CanvasTheme, type ThemeOverrides } from '../theme'
@@ -123,7 +124,9 @@ interface PooledNode {
   label: SVGTextElement
   badge: SVGGElement
   ports: SVGGElement
+  portsKey: string
   handles: SVGGElement
+  handlesKey: string
 }
 
 interface PooledEdge {
@@ -132,6 +135,7 @@ interface PooledEdge {
   path: SVGPathElement
   junction: SVGCircleElement
   labelGroup: SVGGElement
+  labelKey: string
 }
 
 /**
@@ -144,7 +148,7 @@ interface PooledEdge {
  */
 export class SvgRenderer implements FlowRenderer {
   readonly svg: SVGSVGElement
-  readonly #theme: CanvasTheme
+  #theme: CanvasTheme
   readonly #nodeTypes: NodeTypeRegistry
   readonly #uid: string
 
@@ -154,10 +158,13 @@ export class SvgRenderer implements FlowRenderer {
   readonly #nodesLayer: SVGGElement
   readonly #overlayLayer: SVGGElement
   readonly #bgRect: SVGRectElement
+  readonly #arrowPath: SVGPathElement
+  readonly #arrowActivePath: SVGPathElement
 
   readonly #nodePool = new Map<string, PooledNode>()
   readonly #edgePool = new Map<string, PooledEdge>()
   #size: Size = { width: 0, height: 0 }
+  #themeVersion = 0
 
   constructor(svg: SVGSVGElement, { theme, nodeTypes }: SvgRendererOptions) {
     this.svg = svg
@@ -169,10 +176,11 @@ export class SvgRenderer implements FlowRenderer {
     setAttrs(this.svg, { 'aria-label': 'Flow chart' })
 
     const defs = el('defs')
-    defs.append(
-      this.#createMarker(`${this.#uid}-arrow`, this.#theme.edge),
-      this.#createMarker(`${this.#uid}-arrow-active`, this.#theme.edgeActive)
-    )
+    const arrow = this.#createMarker(`${this.#uid}-arrow`, this.#theme.edge)
+    const arrowActive = this.#createMarker(`${this.#uid}-arrow-active`, this.#theme.edgeActive)
+    this.#arrowPath = arrow.firstElementChild as SVGPathElement
+    this.#arrowActivePath = arrowActive.firstElementChild as SVGPathElement
+    defs.append(arrow, arrowActive)
 
     this.#bgRect = el('rect', { x: 0, y: 0, width: 1, height: 1, fill: this.#theme.background })
     this.#world = el('g', { 'data-layer': 'world' })
@@ -183,6 +191,27 @@ export class SvgRenderer implements FlowRenderer {
 
     this.#world.append(this.#gridLayer, this.#edgesLayer, this.#nodesLayer)
     this.svg.append(defs, this.#bgRect, this.#world, this.#overlayLayer)
+  }
+
+  setTheme(theme?: ThemeOverrides): void {
+    this.#theme = resolveTheme(theme)
+    this.#themeVersion++
+    this.#bgRect.setAttribute('fill', this.#theme.background)
+    this.#arrowPath.setAttribute('fill', this.#theme.edge)
+    this.#arrowActivePath.setAttribute('fill', this.#theme.edgeActive)
+    const gridPath = this.#gridLayer.firstElementChild as SVGPathElement | null
+    if (gridPath) gridPath.setAttribute('stroke', this.#theme.grid)
+    for (const pooled of this.#edgePool.values()) {
+      pooled.casing.setAttribute('stroke', this.#theme.background)
+      pooled.labelKey = ''
+    }
+    for (const pooled of this.#nodePool.values()) {
+      pooled.label.setAttribute('fill', this.#theme.label)
+      const [badgeRect] = pooled.badge.children
+      if (badgeRect) badgeRect.setAttribute('fill', this.#theme.edgeLabelFill)
+      pooled.portsKey = ''
+      pooled.handlesKey = ''
+    }
   }
 
   resize(size: Size, _dpr: number): void {
@@ -288,7 +317,7 @@ export class SvgRenderer implements FlowRenderer {
         const labelGroup = el('g', { 'data-part': 'edge-label' })
         group.append(casing, path, junction, labelGroup)
         this.#edgesLayer.append(group)
-        pooled = { group, casing, path, junction, labelGroup }
+        pooled = { group, casing, path, junction, labelGroup, labelKey: '' }
         this.#edgePool.set(edge.id, pooled)
       }
 
@@ -329,7 +358,7 @@ export class SvgRenderer implements FlowRenderer {
         pooled.junction.setAttribute('visibility', 'hidden')
       }
 
-      this.#syncEdgeLabel(pooled.labelGroup, edge, showLabels, zoom)
+      this.#syncEdgeLabel(pooled, edge, showLabels, zoom)
     }
 
     for (const [id, pooled] of this.#edgePool) {
@@ -340,7 +369,8 @@ export class SvgRenderer implements FlowRenderer {
     }
   }
 
-  #syncEdgeLabel(group: SVGGElement, edge: EdgeGeometry, show: boolean, zoom: number): void {
+  #syncEdgeLabel(pooled: PooledEdge, edge: EdgeGeometry, show: boolean, zoom: number): void {
+    const group = pooled.labelGroup
     const title = edge.label ?? ''
     const details = edge.labelLines ?? []
     if (!show || (!title && details.length === 0)) {
@@ -349,8 +379,11 @@ export class SvgRenderer implements FlowRenderer {
     }
 
     const lineHeight = 14
-    const maxChars = Math.max(title.length, ...details.map((l) => l.length))
-    const boxW = Math.max(36, maxChars * 7.5 + 16)
+    const maxWidth = Math.max(
+      title ? estimateTextWidth(title, EDGE_LABEL_SIZE) : 0,
+      ...details.map((line) => estimateTextWidth(line, EDGE_DETAIL_SIZE))
+    )
+    const boxW = Math.max(36, maxWidth + 14)
     const lineCount = (title ? 1 : 0) + details.length
     const boxH = lineCount * lineHeight + 8
 
@@ -359,6 +392,15 @@ export class SvgRenderer implements FlowRenderer {
       'transform',
       `translate(${edge.labelPosition.x - boxW / 2} ${edge.labelPosition.y - boxH / 2})`
     )
+
+    const strokeWidth = 1 / zoom
+    const contentKey = `${this.#themeVersion}|${title}|${details.join('\n')}|${boxW}|${boxH}`
+    if (pooled.labelKey === contentKey) {
+      const rect = group.firstElementChild as SVGRectElement | null
+      if (rect) rect.setAttribute('stroke-width', String(strokeWidth))
+      return
+    }
+    pooled.labelKey = contentKey
     group.textContent = ''
 
     group.append(
@@ -368,7 +410,7 @@ export class SvgRenderer implements FlowRenderer {
         rx: 5,
         fill: this.#theme.edgeLabelFill,
         stroke: this.#theme.edgeLabelStroke,
-        'stroke-width': 1 / zoom
+        'stroke-width': strokeWidth
       })
     )
 
@@ -458,7 +500,17 @@ export class SvgRenderer implements FlowRenderer {
         )
         group.append(shape, label, badge, ports, handles)
         this.#nodesLayer.append(group)
-        pooled = { group, shape, shapeKind, label, badge, ports, handles }
+        pooled = {
+          group,
+          shape,
+          shapeKind,
+          label,
+          badge,
+          ports,
+          portsKey: '',
+          handles,
+          handlesKey: ''
+        }
         this.#nodePool.set(node.id, pooled)
       } else if (pooled.shapeKind !== shapeKind) {
         const replacement = buildNodeShape(node, shapeKind)
@@ -493,47 +545,61 @@ export class SvgRenderer implements FlowRenderer {
         pooled.label.setAttribute('visibility', 'hidden')
       }
 
-      // Ports on hovered or selected nodes.
-      pooled.ports.textContent = ''
-      if (showDetails && (isHovered || isSelected)) {
-        const radius = PORT_RADIUS / zoom
-        for (const port of definition?.ports ?? []) {
-          pooled.ports.append(
-            el('circle', {
-              cx: port.x * node.width,
-              cy: port.y * node.height,
-              r: radius,
-              fill: this.#theme.port,
-              stroke: this.#theme.portStroke,
-              'stroke-width': 1.5 / zoom
-            })
-          )
+      // Ports on hovered or selected nodes (rebuilt only when visibility, geometry, zoom or theme changed).
+      const activePorts =
+        showDetails && (isHovered || isSelected) ? (node.ports ?? definition?.ports ?? []) : null
+      const portsKey = activePorts
+        ? `${this.#themeVersion}|${zoom}|${node.width}|${node.height}|${activePorts.map((p) => `${p.id}:${p.x},${p.y}`).join(';')}`
+        : ''
+      if (pooled.portsKey !== portsKey) {
+        pooled.portsKey = portsKey
+        pooled.ports.textContent = ''
+        if (activePorts) {
+          const radius = PORT_RADIUS / zoom
+          for (const port of activePorts) {
+            pooled.ports.append(
+              el('circle', {
+                cx: port.x * node.width,
+                cy: port.y * node.height,
+                r: radius,
+                fill: this.#theme.port,
+                stroke: this.#theme.portStroke,
+                'stroke-width': 1.5 / zoom
+              })
+            )
+          }
         }
       }
 
       // 8 resize handles when single-selected and editable.
-      pooled.handles.textContent = ''
-      if (
+      const showHandles =
         showDetails &&
         frame.showResizeHandles &&
         singleSelected &&
         isSelected &&
         node.resizable !== false
-      ) {
-        const size = RESIZE_HANDLE_SIZE / zoom
-        const half = size / 2
-        for (const { point } of resizeHandlePoints(node)) {
-          pooled.handles.append(
-            el('rect', {
-              x: point.x - node.position.x - half,
-              y: point.y - node.position.y - half,
-              width: size,
-              height: size,
-              fill: this.#theme.handle,
-              stroke: this.#theme.handleStroke,
-              'stroke-width': 1.5 / zoom
-            })
-          )
+      const handlesKey = showHandles
+        ? `${this.#themeVersion}|${zoom}|${node.width}|${node.height}`
+        : ''
+      if (pooled.handlesKey !== handlesKey) {
+        pooled.handlesKey = handlesKey
+        pooled.handles.textContent = ''
+        if (showHandles) {
+          const size = RESIZE_HANDLE_SIZE / zoom
+          const half = size / 2
+          for (const { point } of resizeHandlePoints(node)) {
+            pooled.handles.append(
+              el('rect', {
+                x: point.x - node.position.x - half,
+                y: point.y - node.position.y - half,
+                width: size,
+                height: size,
+                fill: this.#theme.handle,
+                stroke: this.#theme.handleStroke,
+                'stroke-width': 1.5 / zoom
+              })
+            )
+          }
         }
       }
     }

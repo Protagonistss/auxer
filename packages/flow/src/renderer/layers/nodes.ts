@@ -237,7 +237,7 @@ export const drawPortsLayer = (
   for (let index = 0; index < frame.nodes.length; index++) {
     const node = frame.nodes[index] as FlowNode
     if (node.id !== hovered && !frame.selection.has(node.id)) continue
-    for (const port of nodeTypes.get(node.type)?.ports ?? []) {
+    for (const port of node.ports ?? nodeTypes.get(node.type)?.ports ?? []) {
       const px = node.position.x + port.x * node.width
       const py = node.position.y + port.y * node.height
       ctx.moveTo(px + radius, py)

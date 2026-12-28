@@ -16,7 +16,7 @@ describe('FlowStore nodes', () => {
     const { store, a } = setup()
 
     expect(a.type).toBe('step')
-    expect(a.label).toBe('步骤')
+    expect(a.label).toBe('Step')
     expect(a.width).toBe(160)
     expect(a.position).toEqual({ x: 100, y: 100 })
     expect(store.nodes.size).toBe(2)
@@ -50,7 +50,7 @@ describe('FlowStore history', () => {
     expect(store.getNode(a.id)?.label).toBe('changed')
 
     expect(store.undo()).toBe(true)
-    expect(store.getNode(a.id)?.label).toBe('步骤')
+    expect(store.getNode(a.id)?.label).toBe('Step')
     expect(store.canUndo).toBe(false)
     expect(store.canRedo).toBe(true)
 
@@ -402,5 +402,153 @@ describe('FlowStore edge ends', () => {
     store.undo()
     expect(store.getEdge(edge.id)?.target).toEqual({ node: b.id, port: 'in' })
     expect(store.connectedEdges(b.id).map((item) => item.id)).toEqual([edge.id])
+  })
+})
+
+describe('FlowStore validation, transactions and reactivity', () => {
+  it('validates documents before mutating state on load', () => {
+    const { store, a } = setup()
+    const before = store.toDocument()
+
+    expect(() =>
+      store.load({
+        version: 1,
+        nodes: [
+          { id: 'x', type: 'unknown', label: 'X', position: { x: 0, y: 0 }, width: 100, height: 40 }
+        ],
+        edges: []
+      })
+    ).toThrow(/unknown node type/)
+
+    expect(() =>
+      store.load({
+        version: 1,
+        nodes: [
+          { id: 'x', type: 'step', label: 'X', position: { x: 0, y: 0 }, width: 100, height: 40 }
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: { node: 'x', port: 'out' },
+            target: { node: 'missing', port: 'in' },
+            router: 'bezier'
+          }
+        ]
+      })
+    ).toThrow(/missing node/)
+
+    expect(() =>
+      store.load({
+        version: 1,
+        nodes: [
+          { id: 'x', type: 'step', label: 'X', position: { x: 0, y: 0 }, width: 100, height: 40 }
+        ],
+        edges: [
+          {
+            id: 'e1',
+            source: { node: 'x', port: 'nope' },
+            target: { node: 'x', port: 'in' },
+            router: 'bezier'
+          }
+        ]
+      })
+    ).toThrow(/missing port/)
+
+    // Failed load leaves the previous state intact.
+    expect(store.getNode(a.id)).toBeDefined()
+    expect(store.toDocument()).toEqual(before)
+  })
+
+  it('undoes multiple distinct mutations on the same node inside one transaction', () => {
+    const { store, a } = setup()
+    const original = { ...a, position: { ...a.position } }
+
+    store.transaction(() => {
+      store.updateNode(a.id, { label: 'First' })
+      store.updateNode(a.id, { width: 280 })
+      store.updateNode(a.id, { position: { x: 200, y: 200 } })
+    })
+    expect(store.getNode(a.id)).toMatchObject({
+      label: 'First',
+      width: 280,
+      position: { x: 200, y: 200 }
+    })
+
+    store.undo()
+    expect(store.getNode(a.id)).toMatchObject({
+      label: original.label,
+      width: original.width,
+      position: original.position
+    })
+    store.redo()
+    expect(store.getNode(a.id)).toMatchObject({
+      label: 'First',
+      width: 280,
+      position: { x: 200, y: 200 }
+    })
+
+    // Updating and then deleting the same node in one transaction still restores it cleanly on undo.
+    store.transaction(() => {
+      store.updateNode(a.id, { position: { x: 300, y: 300 } })
+      store.removeNode(a.id)
+    })
+    expect(store.getNode(a.id)).toBeUndefined()
+    store.undo()
+    expect(store.getNode(a.id)?.position).toEqual({ x: 200, y: 200 })
+  })
+
+  it('preserves outer transactions when recordHistory:false helpers run nested', () => {
+    const { store, a, b } = setup()
+    store.transaction(() => {
+      store.updateNode(a.id, { label: 'Outer' })
+      store.applyLayout([[b.id, { x: 600, y: 600 }]], { recordHistory: false })
+      store.updateNode(b.id, { label: 'AfterLayout' })
+    })
+    expect(store.canUndo).toBe(true)
+    store.undo()
+    expect(store.getNode(a.id)?.label).toBe('Step')
+    expect(store.getNode(b.id)?.label).toBe('Step')
+    expect(store.getNode(b.id)?.position).toEqual({ x: 400, y: 300 })
+  })
+
+  it('deep-clones nested node data and invalidates edge geometry when nodeTypes change', () => {
+    const { store, a, b } = setup()
+    const payload = { nested: { count: 1 } }
+    store.updateNode(a.id, { data: payload })
+    payload.nested.count = 99
+    expect((store.getNode(a.id)?.data as typeof payload | undefined)?.nested.count).toBe(1)
+
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('expected edge')
+    const before = store.edgeGeometry(edge.id)
+
+    store.nodeTypes.define({
+      type: 'step',
+      label: 'Step',
+      shape: 'rounded',
+      width: 160,
+      height: 64,
+      ports: [
+        { id: 'in', x: 0, y: 0.5, direction: 'left' },
+        { id: 'out', x: 1, y: 0.5, direction: 'right' }
+      ]
+    })
+    const after = store.edgeGeometry(edge.id)
+    expect(after).not.toBe(before)
+    expect(after?.start).toEqual({ x: 260, y: 132 })
+  })
+
+  it('marks structural node changes vs position-only drags', () => {
+    const { store, a } = setup()
+    const seen: Change[] = []
+    store.subscribe((change) => {
+      if (change.type === 'nodes') seen.push(change)
+    })
+
+    store.updateNode(a.id, { position: { x: 120, y: 120 } })
+    expect(seen.at(-1)?.structural).toBeUndefined()
+
+    store.updateNode(a.id, { width: 200 })
+    expect(seen.at(-1)?.structural).toBe(true)
   })
 })

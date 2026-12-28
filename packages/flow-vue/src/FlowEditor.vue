@@ -1,17 +1,29 @@
 <script setup lang="ts">
-import type { FlowStore, Size } from '@auxer/flow'
+import type {
+  EditTarget,
+  FlowEdge,
+  FlowStore,
+  Hover,
+  Size,
+  Viewport,
+  WheelBehavior
+} from '@auxer/flow'
+import type { ThemeOverrides } from '@auxer/flow/renderer'
 import { shallowRef, useTemplateRef } from 'vue'
 
 import { provideFlow } from './context'
 import FlowCanvas, {
   type CanvasStats,
+  type FlowCanvasHandle,
   type InteractionMode,
   type RenderBackend,
+  type RendererFactory,
   type ViewportMode
 } from './FlowCanvas.vue'
 import FlowHud from './FlowHud.vue'
 import FlowMinimap from './FlowMinimap.vue'
 import FlowToolbar from './FlowToolbar.vue'
+import type { PartialFlowMessages } from './locale'
 import NodePalette from './NodePalette.vue'
 
 const props = withDefaults(
@@ -22,24 +34,43 @@ const props = withDefaults(
     interaction?: InteractionMode
     /** Defaults to `'free'`. */
     viewport?: ViewportMode
+    wheelBehavior?: WheelBehavior
+    inlineEdit?: boolean
+    ariaLabel?: string
     focusNeighborhood?: boolean
     snap?: boolean
     minimap?: boolean
+    hud?: boolean
+    theme?: ThemeOverrides
+    messages?: PartialFlowMessages
+    createRenderer?: RendererFactory
   }>(),
   {
     backend: 'canvas',
     interaction: 'edit',
     viewport: 'free',
+    wheelBehavior: 'zoom',
+    inlineEdit: true,
     focusNeighborhood: true,
     snap: true,
-    minimap: true
+    minimap: true,
+    hud: true
   }
 )
 
-provideFlow(props.store)
+provideFlow(
+  () => props.store,
+  () => props.messages
+)
 
 const emit = defineEmits<{
   stats: [stats: CanvasStats]
+  resize: [size: Size]
+  selectChange: [ids: readonly string[]]
+  hoverChange: [hover: Hover]
+  viewportChange: [viewport: Viewport]
+  connect: [edge: FlowEdge]
+  editRequest: [target: EditTarget]
 }>()
 
 const canvas = useTemplateRef<InstanceType<typeof FlowCanvas>>('canvas')
@@ -53,23 +84,29 @@ const onStats = (value: CanvasStats) => {
 
 const onResize = (size: Size) => {
   canvasSize.value = size
+  emit('resize', size)
 }
 
-defineExpose({
+const handle: FlowCanvasHandle = {
   fitView: () => canvas.value?.fitView(),
   invalidate: () => canvas.value?.invalidate(),
   getController: () => canvas.value?.getController() ?? null,
   getFrameCount: () => canvas.value?.getFrameCount() ?? 0,
   getSize: () => canvas.value?.getSize() ?? { width: 0, height: 0 },
   getLastFrameMs: () => canvas.value?.getLastFrameMs() ?? 0
-})
+}
+defineExpose(handle)
 </script>
 
 <template>
   <div class="flow-editor">
-    <FlowToolbar />
+    <slot name="toolbar">
+      <FlowToolbar />
+    </slot>
     <div class="flow-editor__body">
-      <NodePalette v-if="interaction === 'edit'" />
+      <slot v-if="interaction === 'edit'" name="palette">
+        <NodePalette />
+      </slot>
       <div class="flow-editor__stage">
         <FlowCanvas
           ref="canvas"
@@ -77,13 +114,28 @@ defineExpose({
           :backend="backend"
           :interaction="interaction"
           :viewport="viewport"
+          :wheel-behavior="wheelBehavior"
+          :inline-edit="inlineEdit"
+          :aria-label="ariaLabel"
           :focus-neighborhood="focusNeighborhood"
           :snap="snap"
+          :theme="theme"
+          :create-renderer="createRenderer"
           @stats="onStats"
           @resize="onResize"
+          @select-change="emit('selectChange', $event)"
+          @hover-change="emit('hoverChange', $event)"
+          @viewport-change="emit('viewportChange', $event)"
+          @connect="emit('connect', $event)"
+          @edit-request="emit('editRequest', $event)"
         />
-        <FlowMinimap v-if="minimap" :store="store" :canvas-size="canvasSize" />
-        <FlowHud :stats="stats" />
+        <slot v-if="minimap" name="minimap" :canvas-size="canvasSize">
+          <FlowMinimap :store="store" :canvas-size="canvasSize" :theme="theme" />
+        </slot>
+        <slot v-if="hud" name="hud" :stats="stats">
+          <FlowHud :stats="stats" />
+        </slot>
+        <slot name="overlay" :stats="stats" :canvas-size="canvasSize" />
       </div>
     </div>
   </div>
@@ -96,7 +148,7 @@ defineExpose({
   flex-direction: column;
   height: 100%;
   font-size: 14px;
-  color: rgb(0 0 0 / 82%);
+  color: var(--auxer-text, rgb(0 0 0 / 82%));
 }
 
 .flow-editor__body {

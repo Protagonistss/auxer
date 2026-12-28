@@ -57,6 +57,8 @@ export interface ControllerHost {
   onConnect?(edge: FlowEdge): void
 }
 
+export type WheelBehavior = 'zoom' | 'pan' | 'auto'
+
 export interface ControllerOptions {
   /** Drag the background to pan (the default). Shift-drag still rubber-band selects. */
   panOnDrag?: boolean
@@ -64,6 +66,8 @@ export interface ControllerOptions {
   readonly?: boolean
   /** Whether the user may pan at all (middle button, hand tool, space-drag, background drag). Default `true`; turn it off when the host owns the viewport, e.g. to keep the diagram fitted. */
   pan?: boolean
+  /** How wheel events affect the viewport. `'zoom'` always zooms; `'pan'` pans (Ctrl+wheel zooms); `'auto'` zooms on Ctrl/pinch or coarse mouse wheel and pans on two-finger trackpad scroll. Defaults to `'zoom'`. */
+  wheelBehavior?: WheelBehavior
   /** Enable smart alignment snapping & visual guide lines while dragging. Defaults to `true`. */
   snap?: boolean
   /** Optional world-unit grid snap size applied when no neighbor alignment hits. Defaults to `0`. */
@@ -73,13 +77,8 @@ export interface ControllerOptions {
 }
 
 export type Tool = 'select' | 'hand'
-export type InteractionMode =
-  | 'idle'
-  | 'panning'
-  | 'dragging'
-  | 'resizing'
-  | 'marquee'
-  | 'connecting'
+/** Active pointer gesture state of `FlowController`. */
+export type GestureState = 'idle' | 'panning' | 'dragging' | 'resizing' | 'marquee' | 'connecting'
 export type Cursor =
   | 'default'
   | 'move'
@@ -177,11 +176,12 @@ const leadingNode = (store: FlowStore): FlowNode | null => {
 export class FlowController {
   readonly store: FlowStore
   readonly clipboard: FlowClipboard
-  mode: InteractionMode = 'idle'
+  mode: GestureState = 'idle'
   tool: Tool = 'select'
   cursor: Cursor = 'default'
   readonly: boolean
   pan: boolean
+  wheelBehavior: WheelBehavior
   snap: boolean
   gridSize: number
 
@@ -206,6 +206,7 @@ export class FlowController {
       panOnDrag = true,
       readonly = false,
       pan = true,
+      wheelBehavior = 'zoom',
       snap = true,
       gridSize = 0,
       clipboard
@@ -217,6 +218,7 @@ export class FlowController {
     this.#panOnDrag = panOnDrag
     this.readonly = readonly
     this.pan = pan
+    this.wheelBehavior = wheelBehavior
     this.snap = snap
     this.gridSize = gridSize
   }
@@ -543,7 +545,24 @@ export class FlowController {
 
   wheel(event: WheelInfo): void {
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1
-    const factor = Math.exp(-event.deltaY * unit * ZOOM_PER_PIXEL)
+    const dx = event.deltaX * unit
+    const dy = event.deltaY * unit
+
+    const isTrackpadPan =
+      this.wheelBehavior === 'pan'
+        ? !event.ctrlKey
+        : this.wheelBehavior === 'auto'
+          ? !event.ctrlKey &&
+            event.deltaMode === 0 &&
+            (dx !== 0 || Math.abs(dy) < 50 || !Number.isInteger(dy))
+          : false
+
+    if (isTrackpadPan) {
+      if (this.pan) this.store.panBy(-dx, -dy)
+      return
+    }
+
+    const factor = Math.exp(-dy * ZOOM_PER_PIXEL)
     this.store.zoomAt({ x: event.x, y: event.y }, factor)
   }
 
@@ -641,8 +660,9 @@ export class FlowController {
     return this.clipboard.duplicateSelection(this.store)
   }
 
-  /** Add a node of the given type in the middle of the view and select it. Returns its id. */
-  addNodeAtCenter(type: string): string {
+  /** Add a node of the given type in the middle of the view and select it. Returns its id, or `null` when readonly. */
+  addNodeAtCenter(type: string): string | null {
+    if (this.readonly) return null
     const size = this.#host.getSize()
     const world = screenToWorld(this.store.viewport, { x: size.width / 2, y: size.height / 2 })
     const node = this.store.addNodeAt(type, world)
@@ -767,7 +787,7 @@ export class FlowController {
     }
   }
 
-  #setMode(mode: InteractionMode): void {
+  #setMode(mode: GestureState): void {
     if (this.mode === mode) return
     this.mode = mode
     this.#refreshCursor()

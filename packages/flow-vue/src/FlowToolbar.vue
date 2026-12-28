@@ -2,17 +2,21 @@
 import type { FlowController, Tool } from '@auxer/flow'
 import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 
-import {
-  useCounts,
-  useFlowController,
-  useFlowStore,
-  useHistory,
-  useSelection,
-  useViewport
-} from './useFlow'
+import { useFlow } from './context'
+import { resolveMessages, type PartialFlowMessages } from './locale'
+import { useCounts, useHistory, useSelection, useViewport } from './useFlow'
 
-const store = useFlowStore()
-const controller = useFlowController()
+const props = defineProps<{
+  messages?: PartialFlowMessages
+}>()
+
+const flow = useFlow()
+const store = flow.store
+const controller = flow.controller
+const text = computed(() =>
+  props.messages ? resolveMessages(props.messages).toolbar : flow.messages.value.toolbar
+)
+
 const history = useHistory(store)
 const selection = useSelection(store)
 const viewport = useViewport(store)
@@ -49,7 +53,7 @@ const run = (fn: (controller: FlowController) => void) => {
 
 <template>
   <header class="flow-toolbar">
-    <div class="flow-toolbar__group" role="group" aria-label="工具">
+    <div class="flow-toolbar__group" role="group" :aria-label="text.toolsGroup">
       <button
         type="button"
         class="flow-toolbar__button"
@@ -57,7 +61,7 @@ const run = (fn: (controller: FlowController) => void) => {
         :aria-pressed="tool === 'select'"
         @click="setTool('select')"
       >
-        选择
+        {{ text.select }}
       </button>
       <button
         type="button"
@@ -66,13 +70,13 @@ const run = (fn: (controller: FlowController) => void) => {
         :aria-pressed="tool === 'hand'"
         @click="setTool('hand')"
       >
-        抓手
+        {{ text.hand }}
       </button>
     </div>
 
     <span class="flow-toolbar__divider" role="separator" />
 
-    <div class="flow-toolbar__group" role="group" aria-label="历史">
+    <div class="flow-toolbar__group" role="group" :aria-label="text.historyGroup">
       <button
         type="button"
         class="flow-toolbar__button"
@@ -80,7 +84,7 @@ const run = (fn: (controller: FlowController) => void) => {
         title="Ctrl+Z"
         @click="store.undo()"
       >
-        撤销
+        {{ text.undo }}
       </button>
       <button
         type="button"
@@ -89,17 +93,17 @@ const run = (fn: (controller: FlowController) => void) => {
         title="Ctrl+Shift+Z"
         @click="store.redo()"
       >
-        重做
+        {{ text.redo }}
       </button>
     </div>
 
     <span class="flow-toolbar__divider" role="separator" />
 
-    <div class="flow-toolbar__group" role="group" aria-label="缩放">
+    <div class="flow-toolbar__group" role="group" :aria-label="text.zoomGroup">
       <button
         type="button"
         class="flow-toolbar__button"
-        title="缩小"
+        :title="text.zoomOut"
         @click="run((c) => c.zoomBy(1 / 1.25))"
       >
         −
@@ -115,7 +119,7 @@ const run = (fn: (controller: FlowController) => void) => {
       <button
         type="button"
         class="flow-toolbar__button"
-        title="放大"
+        :title="text.zoomIn"
         @click="run((c) => c.zoomBy(1.25))"
       >
         +
@@ -124,7 +128,7 @@ const run = (fn: (controller: FlowController) => void) => {
 
     <span class="flow-toolbar__divider" role="separator" />
 
-    <div class="flow-toolbar__group" role="group" aria-label="编辑">
+    <div class="flow-toolbar__group" role="group" :aria-label="text.editGroup">
       <button
         type="button"
         class="flow-toolbar__button"
@@ -132,7 +136,7 @@ const run = (fn: (controller: FlowController) => void) => {
         title="Ctrl+D"
         @click="run((c) => c.duplicateSelection())"
       >
-        克隆
+        {{ text.duplicate }}
       </button>
       <button
         type="button"
@@ -141,19 +145,19 @@ const run = (fn: (controller: FlowController) => void) => {
         title="Delete"
         @click="store.deleteSelection()"
       >
-        删除{{ selection.length > 1 ? ` (${selection.length})` : '' }}
+        {{ text.delete }}{{ selection.length > 1 ? ` (${selection.length})` : '' }}
       </button>
     </div>
 
     <span class="flow-toolbar__spacer" />
 
-    <span class="flow-toolbar__counts">{{ counts.nodes }} 节点 · {{ counts.edges }} 边</span>
+    <span class="flow-toolbar__counts">{{ text.counts(counts.nodes, counts.edges) }}</span>
   </header>
 </template>
 
 <style scoped lang="scss">
-// The only token the HTML parts of the binding define; hosts override it to match their theme.
-$accent: var(--flow-accent, #18a058);
+$accent: var(--auxer-accent, var(--flow-accent, #18a058));
+$border: var(--auxer-border, rgb(0 0 0 / 9%));
 
 .flow-toolbar {
   flex: none;
@@ -162,9 +166,9 @@ $accent: var(--flow-accent, #18a058);
   gap: 4px;
   height: 40px;
   padding: 0 8px;
-  border-bottom: 1px solid rgb(0 0 0 / 9%);
-  background: #fff;
-  color: rgb(0 0 0 / 82%);
+  border-bottom: 1px solid $border;
+  background: var(--auxer-surface, #fff);
+  color: var(--auxer-text, rgb(0 0 0 / 82%));
   font-size: 13px;
 }
 
@@ -178,7 +182,7 @@ $accent: var(--flow-accent, #18a058);
   padding: 0 10px;
   border: 1px solid rgb(0 0 0 / 18%);
   border-radius: 0;
-  background: #fff;
+  background: var(--auxer-surface, #fff);
   color: inherit;
   font: inherit;
   line-height: 1;
@@ -230,7 +234,7 @@ $accent: var(--flow-accent, #18a058);
   width: 1px;
   height: 16px;
   margin: 0 4px;
-  background: rgb(0 0 0 / 9%);
+  background: $border;
 }
 
 .flow-toolbar__spacer {
@@ -239,7 +243,7 @@ $accent: var(--flow-accent, #18a058);
 
 .flow-toolbar__counts {
   padding-right: 8px;
-  color: rgb(0 0 0 / 45%);
+  color: var(--auxer-text-muted, rgb(0 0 0 / 45%));
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

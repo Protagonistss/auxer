@@ -1,10 +1,16 @@
-import { FlowStore, NodeTypeRegistry, type FlowDocument, type NodeTypeDefinition } from '../core'
+import {
+  FlowStore,
+  NodeTypeRegistry,
+  type FlowDocument,
+  type NodeTypeDefinition,
+  type PortDefinition
+} from '../core'
 import { layoutStore, type LayoutDirection, type LayoutResult } from '../layout'
 
 /**
- * A state machine in the shape workbenches already keep them in: a list of states, the initial one,
- * and transitions between them. `createStateMachine` turns it into a laid-out `FlowStore`, so a
- * product only has to hand over its own data — nothing has to be positioned by hand.
+ * A state machine specification: a list of states, the initial one, and transitions between them.
+ * `createStateMachine` turns it into a laid-out `FlowStore`, so consumers only hand over domain
+ * data without positioning nodes by hand.
  */
 export interface StateMachineState {
   /** Stable id; also becomes the node id. */
@@ -36,11 +42,15 @@ export interface StateMachineSpec {
 export interface StateMachineOptions {
   /** Role id to display name. */
   roles?: Readonly<Record<string, string>>
+  /** Separator used when joining multiple role labels. Defaults to `', '`. */
+  roleSeparator?: string
   /** Container width in CSS pixels. The LR layout is kept as long as it fits at 85% or larger; otherwise it switches to TB. */
   containerWidth?: number
   /** Forces a direction; by default it follows `containerWidth`. */
   direction?: LayoutDirection
-  /** Badges for the derived states. Pass `''` to hide one. */
+  /** Display label for the registered `'state'` node type. Defaults to `'State'`. */
+  stateTypeLabel?: string
+  /** Badges for derived states. Pass `''` to hide one. Defaults to `{ initial: 'Initial', unreachable: 'Unreachable' }`. */
   badges?: { initial?: string; unreachable?: string }
 }
 
@@ -49,7 +59,7 @@ export interface StateMachineModel {
   layout: LayoutResult
   /** State values no transition reaches, in declaration order. */
   unreachable: readonly string[]
-  /** The node type the states use, with ports for the direction the layout picked. */
+  /** The node type template used by the states, with ports matching the chosen layout direction. */
   nodeType: NodeTypeDefinition
 }
 
@@ -64,32 +74,27 @@ const LABEL_SIZE = 13
 const MIN_FIT_SCALE = 0.85
 
 /** Ports of a state for one direction: `in` and `out` along the flow, `back` where feedback loops leave and return. */
-export const stateNodeType = (direction: LayoutDirection): NodeTypeDefinition =>
+export const statePorts = (direction: LayoutDirection): readonly PortDefinition[] =>
   direction === 'TB'
-    ? {
-        type: STATE_NODE_TYPE,
-        label: '状态',
-        shape: 'rounded',
-        width: 120,
-        height: NODE_HEIGHT,
-        ports: [
-          { id: 'in', x: 0.5, y: 0, direction: 'up' },
-          { id: 'out', x: 0.5, y: 1, direction: 'down' },
-          { id: 'back', x: 1, y: 0.5, direction: 'right' }
-        ]
-      }
-    : {
-        type: STATE_NODE_TYPE,
-        label: '状态',
-        shape: 'rounded',
-        width: 120,
-        height: NODE_HEIGHT,
-        ports: [
-          { id: 'in', x: 0, y: 0.5, direction: 'left' },
-          { id: 'out', x: 1, y: 0.5, direction: 'right' },
-          { id: 'back', x: 0.5, y: 1, direction: 'down' }
-        ]
-      }
+    ? [
+        { id: 'in', x: 0.5, y: 0, direction: 'up' },
+        { id: 'out', x: 0.5, y: 1, direction: 'down' },
+        { id: 'back', x: 1, y: 0.5, direction: 'right' }
+      ]
+    : [
+        { id: 'in', x: 0, y: 0.5, direction: 'left' },
+        { id: 'out', x: 1, y: 0.5, direction: 'right' },
+        { id: 'back', x: 0.5, y: 1, direction: 'down' }
+      ]
+
+export const stateNodeType = (direction: LayoutDirection, label = 'State'): NodeTypeDefinition => ({
+  type: STATE_NODE_TYPE,
+  label,
+  shape: 'rounded',
+  width: 120,
+  height: NODE_HEIGHT,
+  ports: statePorts(direction)
+})
 
 /** A fresh store holding nothing but the state machine. */
 export const createStateMachine = (
@@ -99,8 +104,9 @@ export const createStateMachine = (
   applyStateMachine(new FlowStore({ nodeTypes: new NodeTypeRegistry([]) }), spec, options)
 
 /**
- * Replaces the contents of `store` with the state machine, laid out. The store keeps its node type
- * registry, which gains the `state` type. History is cleared: a derived diagram has nothing to undo.
+ * Replaces the contents of `store` with the laid-out state machine. Ensures the `'state'` type is
+ * registered if missing without overwriting an existing type definition — direction-specific ports
+ * are attached per node so multiple orientations never collide.
  */
 export const applyStateMachine = (
   store: FlowStore,
@@ -115,6 +121,7 @@ export const applyStateMachine = (
     )
   }
 
+  const roleSeparator = options.roleSeparator ?? ', '
   const roleLabel = (id: string): string => options.roles?.[id] ?? id
   const edges: FlowDocument['edges'] = []
   spec.transitions.forEach((transition, index) => {
@@ -128,7 +135,7 @@ export const applyStateMachine = (
     }
     // The action is one label line; roles share a second one, the guard gets a third of its own.
     const lines = [
-      (transition.roles ?? []).map(roleLabel).join('、'),
+      (transition.roles ?? []).map(roleLabel).join(roleSeparator),
       transition.visibleOn?.trim() ?? ''
     ].filter(Boolean)
     const label = transition.label?.trim() || transition.action.trim()
@@ -146,7 +153,11 @@ export const applyStateMachine = (
     })
   })
 
-  store.nodeTypes.define(stateNodeType('LR'))
+  if (!store.nodeTypes.has(STATE_NODE_TYPE)) {
+    store.nodeTypes.define(stateNodeType('LR', options.stateTypeLabel))
+  }
+
+  const initialPorts = statePorts(options.direction ?? 'LR')
   store.load({
     version: 1,
     nodes: states.map((state) => ({
@@ -154,6 +165,7 @@ export const applyStateMachine = (
       type: STATE_NODE_TYPE,
       label: state.label,
       position: { x: 0, y: 0 },
+      ports: initialPorts,
       ...measureNode(state.label)
     })),
     edges
@@ -170,39 +182,53 @@ export const applyStateMachine = (
       rootIds: [spec.initial]
     }
   })
-  const nodeType = stateNodeType(layout.direction)
-  store.nodeTypes.define(nodeType)
 
+  const resolvedPorts = statePorts(layout.direction)
+  const nodeType = stateNodeType(layout.direction, options.stateTypeLabel)
   const unreachable = new Set(layout.unreachable)
-  store.transaction(() => {
-    // Feedback loops leave and return through the `back` ports and follow the layout's lanes.
-    for (const edgeId of layout.feedbackEdges) {
-      const edge = store.getEdge(edgeId)
-      if (edge) {
-        store.updateEdge(edgeId, {
-          source: { node: edge.source.node, port: 'back' },
-          target: { node: edge.target.node, port: 'back' },
-          router: 'orthogonal'
-        })
-      }
-    }
-    for (const state of states) {
-      if (state.value === spec.initial) {
-        store.updateNode(state.value, {
-          appearance: { accent: 'primary', badge: options.badges?.initial ?? '初始' }
-        })
-      } else if (unreachable.has(state.value)) {
-        store.updateNode(state.value, {
-          appearance: {
+
+  store.transaction(
+    () => {
+      for (const state of states) {
+        const patch: {
+          ports?: readonly PortDefinition[]
+          appearance?: {
+            stroke?: 'solid' | 'dashed'
+            accent?: 'primary' | 'warning'
+            badge?: string
+          }
+        } = {}
+        if (layout.direction !== (options.direction ?? 'LR')) {
+          patch.ports = resolvedPorts
+        }
+        if (state.value === spec.initial) {
+          patch.appearance = { accent: 'primary', badge: options.badges?.initial ?? 'Initial' }
+        } else if (unreachable.has(state.value)) {
+          patch.appearance = {
             stroke: 'dashed',
             accent: 'warning',
-            badge: options.badges?.unreachable ?? '不可达'
+            badge: options.badges?.unreachable ?? 'Unreachable'
           }
-        })
+        }
+        if (patch.ports || patch.appearance) {
+          store.updateNode(state.value, patch)
+        }
       }
-    }
-  })
-  store.clearHistory()
+
+      // Feedback loops leave and return through the `back` ports and follow the layout's lanes.
+      for (const edgeId of layout.feedbackEdges) {
+        const edge = store.getEdge(edgeId)
+        if (edge) {
+          store.updateEdge(edgeId, {
+            source: { node: edge.source.node, port: 'back' },
+            target: { node: edge.target.node, port: 'back' },
+            router: 'orthogonal'
+          })
+        }
+      }
+    },
+    { recordHistory: false }
+  )
 
   return { store, layout, unreachable: layout.unreachable, nodeType }
 }

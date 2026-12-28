@@ -21,7 +21,7 @@ export const hitTest = (store: FlowStore, world: Point, zoom: number): Hover => 
   near.sort((a, b) => a.width * a.height - b.width * b.height)
 
   for (const node of near) {
-    for (const port of store.nodeDefinition(node).ports) {
+    for (const port of store.nodePorts(node)) {
       if (distance(portAnchor(node, port), world) <= portReach) {
         return { kind: 'port', node: node.id, port: port.id }
       }

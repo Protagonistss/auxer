@@ -7,7 +7,7 @@ on:
 
 jobs:
   ci:
-    name: lint / typecheck / test / build
+    name: lint / typecheck / test / build / pkg
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,4 +28,5 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm api:check
+      - run: pnpm pkg:check
       - run: pnpm docs:build

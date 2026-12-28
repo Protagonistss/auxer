@@ -1,7 +1,7 @@
 {
   "name": "@auxer/flow",
   "version": "0.1.0",
-  "description": "Headless flow-chart engine: data model, store with history, interaction, spatial index, auto-layout and Canvas/SVG renderers",
+  "description": "Headless flow-chart engine: data model, transactional store, spatial index, auto-layout and Canvas/SVG renderers",
   "keywords": [
     "canvas",
     "diagram",
@@ -32,12 +32,36 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./layout": {
+      "auxer:source": {
+        "types": "./src/layout/index.ts",
+        "default": "./src/layout/index.ts"
+      },
+      "types": "./dist/layout.d.ts",
+      "import": "./dist/layout.js"
+    },
+    "./renderer": {
+      "auxer:source": {
+        "types": "./src/renderer/index.ts",
+        "default": "./src/renderer/index.ts"
+      },
+      "types": "./dist/renderer.d.ts",
+      "import": "./dist/renderer.js"
+    },
+    "./state-machine": {
+      "auxer:source": {
+        "types": "./src/adapters/index.ts",
+        "default": "./src/adapters/index.ts"
+      },
+      "types": "./dist/state-machine.d.ts",
+      "import": "./dist/state-machine.js"
+    },
     "./testing": {
       "auxer:source": {
         "types": "./src/testing.ts",
         "default": "./src/testing.ts"
       },
-      "types": "./dist/types/testing.d.ts",
+      "types": "./dist/testing.d.ts",
       "import": "./dist/testing.js"
     },
     "./package.json": "./package.json"
@@ -46,7 +70,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node ../../scripts/finalize-dts.mjs flow",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.headless.json && tsc -p tsconfig.node.json"
   },
   "devDependencies": {

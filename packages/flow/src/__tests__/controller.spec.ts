@@ -391,6 +391,21 @@ describe('FlowController', () => {
     expect(controller.mode).toBe('idle')
     expect([...store.selection]).toEqual([a.id])
     expect(controller.keyDown(key('Delete'))).toBe(false)
+    expect(controller.addNodeAtCenter('step')).toBeNull()
     expect(store.nodes.size).toBe(2)
+  })
+
+  it('supports trackpad pan vs pinch-zoom under auto/pan wheelBehavior', () => {
+    const store = new FlowStore()
+    const controller = new FlowController(
+      { store, getSize: () => ({ width: 800, height: 600 }), requestRender: vi.fn() },
+      { wheelBehavior: 'pan' }
+    )
+
+    controller.wheel({ x: 400, y: 300, deltaX: 20, deltaY: 30, deltaMode: 0, ctrlKey: false })
+    expect(store.viewport).toEqual({ x: -20, y: -30, zoom: 1 })
+
+    controller.wheel({ x: 400, y: 300, deltaX: 0, deltaY: -100, deltaMode: 0, ctrlKey: true })
+    expect(store.viewport.zoom).toBeGreaterThan(1)
   })
 })

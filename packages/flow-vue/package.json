@@ -1,12 +1,13 @@
 {
   "name": "@auxer/flow-vue",
   "version": "0.1.0",
-  "description": "Vue 3 bindings for @auxer/flow: canvas, composables and an editor shell",
+  "description": "Vue 3 bindings for @auxer/flow: canvas, composables and a customizable editor shell",
   "keywords": [
     "@auxer/flow",
     "diagram",
     "flowchart",
-    "vue"
+    "vue",
+    "vue3"
   ],
   "license": "MIT",
   "author": "huangshan <protagonisths@gmail.com> (https://github.com/Protagonistss)",
@@ -31,6 +32,7 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./style.css": "./dist/style.css",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -41,8 +43,7 @@
     "typecheck": "vue-tsc -p tsconfig.json && tsc -p tsconfig.node.json"
   },
   "dependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
-    "@auxer/flow": "workspace:*"
+    "@auxer/flow": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -55,6 +56,6 @@
     "vue-tsc": "catalog:"
   },
   "peerDependencies": {
-    "vue": "catalog:"
+    "vue": "^3.4.0"
   }
 }

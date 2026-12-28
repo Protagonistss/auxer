@@ -16,6 +16,7 @@ import { resolveTheme, type CanvasTheme, type ThemeOverrides } from './theme'
 export interface FlowRenderer {
   resize(size: Size, dpr: number): void
   render(frame: FlowFrame): void
+  setTheme?(theme?: ThemeOverrides): void
   dispose(): void
 }
 
@@ -36,7 +37,7 @@ export interface CanvasRendererOptions {
 export class CanvasRenderer implements FlowRenderer {
   readonly canvas: HTMLCanvasElement
   readonly #ctx: CanvasRenderingContext2D
-  readonly #theme: CanvasTheme
+  #theme: CanvasTheme
   readonly #nodeTypes: NodeTypeRegistry
   readonly #staticCache = new StaticLayerCache()
 
@@ -66,6 +67,11 @@ export class CanvasRenderer implements FlowRenderer {
     if (this.canvas.width !== width) this.canvas.width = width
     if (this.canvas.height !== height) this.canvas.height = height
     this.#staticCache.resize(width, height)
+  }
+
+  setTheme(theme?: ThemeOverrides): void {
+    this.#theme = resolveTheme(theme)
+    this.#staticCache.invalidate()
   }
 
   dispose(): void {

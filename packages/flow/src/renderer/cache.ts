@@ -74,6 +74,10 @@ export class StaticLayerCache {
     }
   }
 
+  invalidate(): void {
+    this.#key = null
+  }
+
   dispose(): void {
     this.#key = null
     if (this.canvas) {

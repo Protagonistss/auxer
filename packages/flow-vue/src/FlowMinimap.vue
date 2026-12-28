@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { resolveTheme, type CanvasTheme, type ThemeOverrides } from '@auxer/flow'
 import { visibleWorldRect, type FlowStore, type Rect, type Size } from '@auxer/flow'
-import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { resolveTheme, type CanvasTheme, type ThemeOverrides } from '@auxer/flow/renderer'
+import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+
+import { useFlowOptional } from './context'
+import { enUS } from './locale'
 
 const props = withDefaults(
   defineProps<{
@@ -17,6 +20,9 @@ const props = withDefaults(
     height: 120
   }
 )
+
+const flow = useFlowOptional()
+const ariaLabel = computed(() => (flow?.messages.value ?? enUS).minimap.ariaLabel)
 
 const minimap = useTemplateRef<HTMLCanvasElement>('minimap')
 let offscreen: HTMLCanvasElement | null = null
@@ -186,6 +192,13 @@ const bind = () => {
 
 onMounted(bind)
 watch(() => props.store, bind)
+watch(
+  () => props.theme,
+  () => {
+    cachedVersion = -1
+    schedule()
+  }
+)
 watch(() => [props.canvasSize.width, props.canvasSize.height], schedule)
 
 onBeforeUnmount(() => {
@@ -201,7 +214,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <aside class="flow-minimap" aria-label="Diagram minimap">
+  <aside class="flow-minimap" :aria-label="ariaLabel">
     <canvas
       ref="minimap"
       class="flow-minimap__canvas"
@@ -220,9 +233,9 @@ onBeforeUnmount(() => {
   left: 12px;
   bottom: 12px;
   overflow: hidden;
-  border: 1px solid rgb(0 0 0 / 12%);
+  border: 1px solid var(--auxer-border, rgb(0 0 0 / 12%));
   border-radius: 8px;
-  background: rgb(255 255 255 / 92%);
+  background: var(--auxer-hud-bg, rgb(255 255 255 / 92%));
   box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
   user-select: none;
 }

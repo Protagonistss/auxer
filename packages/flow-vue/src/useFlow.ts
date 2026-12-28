@@ -1,78 +1,120 @@
-import { FlowController, type ChangeType, type FlowStore } from '@auxer/flow'
-import { computed, onBeforeUnmount, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
+import type { ChangeType, FlowController, FlowStore } from '@auxer/flow'
+import {
+  computed,
+  onBeforeUnmount,
+  shallowRef,
+  toValue,
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type ShallowRef
+} from 'vue'
 
 import { useFlow } from './context'
 
-export { provideFlow, useFlow, type FlowContext } from './context'
+export { provideFlow, useFlow, useFlowOptional, type FlowContext } from './context'
 
-/** The store of the enclosing flow. */
-export const useFlowStore = (): FlowStore => useFlow().store
+/** Reactive reference to the enclosing flow's store. */
+export const useFlowStore = (): ComputedRef<FlowStore> => useFlow().store
 
 /** The controller of the enclosing flow's canvas; `null` until the canvas is mounted. */
 export const useFlowController = (): ShallowRef<FlowController | null> => useFlow().controller
 
 /**
- * A counter that increases whenever the store reports one of `types`. Read `.value` inside a
- * computed to make it re-evaluate, e.g. `computed(() => { version.value; return store.viewport })`.
+ * A counter that increases whenever `store` reports one of `types`. Re-subscribes automatically if
+ * a reactive store ref/getter switches to a new `FlowStore` instance.
  */
 export const useFlowVersion = (
-  store: FlowStore,
+  store: MaybeRefOrGetter<FlowStore>,
   types?: readonly ChangeType[]
 ): ShallowRef<number> => {
   const version = shallowRef(0)
-  const unsubscribe = store.subscribe((change) => {
-    if (!types || types.includes(change.type)) version.value++
+  let unsubscribe: (() => void) | null = null
+
+  const stop = watch(
+    () => toValue(store),
+    (current) => {
+      unsubscribe?.()
+      unsubscribe = current.subscribe((change) => {
+        if (!types || types.includes(change.type)) version.value++
+      })
+      version.value++
+    },
+    { immediate: true }
+  )
+
+  onBeforeUnmount(() => {
+    stop()
+    unsubscribe?.()
   })
-  onBeforeUnmount(unsubscribe)
   return version
 }
 
-/** Run `fn` whenever the store reports one of `types`. */
+/** Run `fn` whenever `store` reports one of `types`. */
 export const useFlowEffect = (
-  store: FlowStore,
+  store: MaybeRefOrGetter<FlowStore>,
   types: readonly ChangeType[],
   fn: () => void
 ): void => {
-  const unsubscribe = store.subscribe((change) => {
-    if (types.includes(change.type)) fn()
+  let unsubscribe: (() => void) | null = null
+
+  const stop = watch(
+    () => toValue(store),
+    (current) => {
+      unsubscribe?.()
+      unsubscribe = current.subscribe((change) => {
+        if (types.includes(change.type)) fn()
+      })
+    },
+    { immediate: true }
+  )
+
+  onBeforeUnmount(() => {
+    stop()
+    unsubscribe?.()
   })
-  onBeforeUnmount(unsubscribe)
 }
 
 /** The viewport as a reactive snapshot. */
 export const useViewport = (
-  store: FlowStore
+  store: MaybeRefOrGetter<FlowStore>
 ): ComputedRef<Readonly<{ x: number; y: number; zoom: number }>> => {
   const version = useFlowVersion(store, ['viewport', 'document'])
   return computed(() => {
     void version.value
-    return { ...store.viewport }
+    return { ...toValue(store).viewport }
   })
 }
 
 export const useHistory = (
-  store: FlowStore
+  store: MaybeRefOrGetter<FlowStore>
 ): ComputedRef<{ canUndo: boolean; canRedo: boolean }> => {
   const version = useFlowVersion(store, ['history', 'document'])
   return computed(() => {
     void version.value
-    return { canUndo: store.canUndo, canRedo: store.canRedo }
+    const current = toValue(store)
+    return { canUndo: current.canUndo, canRedo: current.canRedo }
   })
 }
 
 /** The selected ids as a reactive snapshot. */
-export const useSelection = (store: FlowStore): ComputedRef<readonly string[]> => {
+export const useSelection = (
+  store: MaybeRefOrGetter<FlowStore>
+): ComputedRef<readonly string[]> => {
   const version = useFlowVersion(store, ['selection', 'nodes', 'edges', 'document'])
   return computed(() => {
     void version.value
-    return [...store.selection]
+    return [...toValue(store).selection]
   })
 }
 
-export const useCounts = (store: FlowStore): ComputedRef<{ nodes: number; edges: number }> => {
+export const useCounts = (
+  store: MaybeRefOrGetter<FlowStore>
+): ComputedRef<{ nodes: number; edges: number }> => {
   const version = useFlowVersion(store, ['nodes', 'edges', 'document'])
   return computed(() => {
     void version.value
-    return { nodes: store.nodes.size, edges: store.edges.size }
+    const current = toValue(store)
+    return { nodes: current.nodes.size, edges: current.edges.size }
   })
 }

@@ -43,7 +43,7 @@ const layers = [
       inSamePlugin(file, target) || target === CORE_BARREL || (isTest && target === TESTING_ENTRY)
   },
   {
-    name: 'L1 adapters (state machine)',
+    name: 'L3 adapters (state-machine)',
     includes: (file) => under(file, ADAPTERS),
     packages: [],
     // Adapters compose the core and the layout engine through their barrels.
@@ -55,7 +55,7 @@ const layers = [
   {
     name: 'L2 binding (flow-vue)',
     includes: (file) => under(file, 'packages/flow-vue/src/'),
-    packages: ['vue', '@auxer/flow', '@atlaskit/pragmatic-drag-and-drop'],
+    packages: ['vue', '@auxer/flow'],
     reaches: () => true
   }
 ]

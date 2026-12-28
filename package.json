@@ -26,13 +26,19 @@
     "boundaries": "node scripts/check-boundaries.mjs",
     "api": "node scripts/api-report.mjs --local",
     "api:check": "node scripts/api-report.mjs",
+    "pkg:check": "node scripts/check-packages.mjs",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run",
     "test:watch": "vitest",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "changeset": "changeset",
+    "version-packages": "changeset version && pnpm install --lockfile-only",
+    "release": "pnpm build && pnpm api:check && pnpm pkg:check && changeset publish"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.6",
+    "@changesets/cli": "^3.2.0",
     "@ithinku/oxfmt-config": "^0.1.2",
     "@ithinku/oxlint-config": "^0.1.0",
     "@ithinku/tsconfig": "^0.0.8",
@@ -44,6 +50,7 @@
     "happy-dom": "^21.0.4",
     "oxfmt": "^0.84.0",
     "oxlint": "^1.99.0",
+    "publint": "^0.3.25",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",

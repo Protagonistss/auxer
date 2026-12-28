@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.dts-cache
 *.local
 coverage/*
 
@@ -24,8 +25,8 @@ coverage/*
 *.njsproj
 *.sln
 *.sw?
+
 # Build outputs & tool caches
 .vitepress/cache
 .vitepress/dist
-dist-ssr
 *.tsbuildinfo

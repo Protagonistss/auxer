@@ -1,4 +1,4 @@
-import type { StateMachineSpec } from '@auxer/flow'
+import type { StateMachineSpec } from '@auxer/flow/state-machine'
 
 /**
  * A requirement's life cycle in the shape a collaboration workbench keeps it: an enum field's values

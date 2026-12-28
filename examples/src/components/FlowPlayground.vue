@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { FlowStore, applyStateMachine, type EdgeRouter } from '@auxer/flow'
-import { layoutStore } from '@auxer/flow'
-import { FlowEditor, type RenderBackend } from '@auxer/flow-vue'
+import { FlowStore, type EdgeRouter } from '@auxer/flow'
+import { FlowEditor, zhCN, type RenderBackend } from '@auxer/flow-vue'
+import { layoutStore } from '@auxer/flow/layout'
+import { applyStateMachine } from '@auxer/flow/state-machine'
 import {
   createRandomFlow,
   createWorkflowSample,
@@ -86,6 +87,9 @@ const load = async (index = dataset.value) => {
     // The workbench only hands over its own data; direction follows the canvas width.
     applyStateMachine(store, REQUIREMENT_SPEC, {
       roles: ROLES,
+      roleSeparator: '、',
+      stateTypeLabel: '状态',
+      badges: { initial: '初始', unreachable: '不可达' },
       containerWidth: editor.value?.$el.clientWidth
     })
   } else if (target.sample === 'workflow') {
@@ -233,6 +237,7 @@ onMounted(() => (isBench ? benchmark() : load(dataset.value)))
         :viewport="fitToContainer ? 'fit' : 'free'"
         :focus-neighborhood="focusNeighborhood"
         :minimap="!isBench"
+        :messages="zhCN"
       />
     </div>
     <pre v-if="result" class="playground__bench" data-bench>{{ result }}</pre>

@@ -7,16 +7,24 @@ import {
   type Change,
   type EditTarget,
   type FlowEdge,
+  type FlowNode,
   type FlowStore,
   type FrameStats,
   type Hover,
   type KeyInfo,
   type Overlay,
   type PointerInfo,
+  type PortDefinition,
   type Size,
-  type Viewport
+  type Viewport,
+  type WheelBehavior
 } from '@auxer/flow'
-import { CanvasRenderer, SvgRenderer, type FlowRenderer, type ThemeOverrides } from '@auxer/flow'
+import {
+  CanvasRenderer,
+  SvgRenderer,
+  type FlowRenderer,
+  type ThemeOverrides
+} from '@auxer/flow/renderer'
 import {
   computed,
   nextTick,
@@ -28,8 +36,9 @@ import {
   watch
 } from 'vue'
 
-import { useFlow } from './context'
-import { carriedNodeType, useDropTarget } from './dragAndDrop'
+import { useFlowOptional } from './context'
+import { useNodeDropTarget } from './dragAndDrop'
+import { enUS } from './locale'
 
 /** What the canvas reports about its rendering, at most a few times per second. */
 export interface CanvasStats extends FrameStats {
@@ -84,6 +93,8 @@ const props = withDefaults(
     interaction?: InteractionMode
     /** Defaults to `'free'`. */
     viewport?: ViewportMode
+    /** How wheel/trackpad events affect the viewport. Defaults to `'zoom'`. */
+    wheelBehavior?: WheelBehavior
     /** Open the built-in inline label editor on double-click. Defaults to `true`; turn it off to answer `editRequest` with your own editor. */
     inlineEdit?: boolean
     /** What assistive technology announces when `interaction` is `'none'`. Defaults to a node and edge count. */
@@ -101,6 +112,7 @@ const props = withDefaults(
     backend: 'canvas',
     interaction: 'edit',
     viewport: 'free',
+    wheelBehavior: 'zoom',
     inlineEdit: true,
     focusNeighborhood: true,
     snap: true
@@ -122,7 +134,10 @@ const emit = defineEmits<{
 
 const editable = computed(() => props.interaction === 'edit')
 
-const flow = useFlow()
+/** Context is optional so `<FlowCanvas :store="store" />` works standalone without `provideFlow()`. */
+const flow = useFlowOptional()
+const messages = computed(() => flow?.messages.value ?? enUS)
+
 const surface = useTemplateRef<HTMLDivElement>('surface')
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const svg = useTemplateRef<SVGSVGElement>('svg')
@@ -225,7 +240,7 @@ const render = () => {
     interactive: props.interaction !== 'none',
     ariaLabel:
       props.ariaLabel ??
-      `Flow chart: ${props.store.nodes.size} nodes, ${props.store.edges.size} edges`
+      messages.value.canvas.summary(props.store.nodes.size, props.store.edges.size)
   })
   renderer.render(frame)
   framesDrawn++
@@ -371,35 +386,59 @@ const onBlur = () => controller?.cancelGesture()
  * Dropping node types from the palette
  * --------------------------------------------------------------------------------------------- */
 
-useDropTarget(surface, {
-  canDrop: ({ source }) => editable.value && Boolean(carriedNodeType(source)),
+const pickOutputPort = (store: FlowStore, node: FlowNode): PortDefinition | undefined => {
+  const ports = store.nodePorts(node)
+  return (
+    ports.find((port) => port.id === 'out') ??
+    ports.find((port) => port.direction === 'down' || port.direction === 'right') ??
+    ports.at(-1)
+  )
+}
+
+const pickInputPort = (store: FlowStore, node: FlowNode): PortDefinition | undefined => {
+  const ports = store.nodePorts(node)
+  return (
+    ports.find((port) => port.id === 'in') ??
+    ports.find((port) => port.direction === 'up' || port.direction === 'left') ??
+    ports[0]
+  )
+}
+
+useNodeDropTarget(surface, {
+  canDrop: (type) => editable.value && props.store.nodeTypes.has(type),
   onDragEnter: () => {
     isDragOver.value = true
   },
   onDragLeave: () => {
     isDragOver.value = false
   },
-  onDrop: ({ source, location }) => {
+  onDrop: ({ type, clientX, clientY }) => {
     isDragOver.value = false
     if (!editable.value) return
-    const type = carriedNodeType(source)
     const element = surface.value
-    if (!type || !element) return
+    if (!element) return
 
     const rect = element.getBoundingClientRect()
     const world = screenToWorld(props.store.viewport, {
-      x: location.current.input.clientX - rect.left,
-      y: location.current.input.clientY - rect.top
+      x: clientX - rect.left,
+      y: clientY - rect.top
     })
 
     props.store.transaction(() => {
       const anchor =
         props.store.selection.size === 1
-          ? props.store.getNode([...props.store.selection][0])
+          ? props.store.getNode([...props.store.selection][0] as string)
           : undefined
       const node = props.store.addNodeAt(type, world)
       if (anchor) {
-        props.store.connect({ node: anchor.id, port: 'out' }, { node: node.id, port: 'in' })
+        const sourcePort = pickOutputPort(props.store, anchor)
+        const targetPort = pickInputPort(props.store, node)
+        if (sourcePort && targetPort) {
+          props.store.connect(
+            { node: anchor.id, port: sourcePort.id },
+            { node: node.id, port: targetPort.id }
+          )
+        }
       }
       props.store.setSelection([node.id])
     })
@@ -411,7 +450,6 @@ useDropTarget(surface, {
  * --------------------------------------------------------------------------------------------- */
 
 let hostEl: HTMLDivElement | null = null
-let nodeCount = 0
 
 /** Store changes drive both repainting and the events the host can listen to. */
 const onStoreChange = (change: Change) => {
@@ -427,15 +465,11 @@ const onStoreChange = (change: Change) => {
       emit('viewportChange', { ...props.store.viewport })
       break
     case 'document':
-      nodeCount = props.store.nodes.size
       fit()
       break
     case 'nodes':
-      // Only a changed set of nodes moves the bounds; dragging within it must not re-fit.
-      if (props.store.nodes.size !== nodeCount) {
-        nodeCount = props.store.nodes.size
-        fit()
-      }
+      // Re-fit only on structural changes (add/remove/resize), never on pure dragging.
+      if (change.structural) fit()
       break
   }
 }
@@ -452,7 +486,6 @@ const mount = () => {
   if (!container || !target) return
 
   hostEl = container
-  nodeCount = props.store.nodes.size
   renderer = props.createRenderer
     ? props.createRenderer(target, props.store)
     : props.backend === 'svg'
@@ -476,9 +509,14 @@ const mount = () => {
       },
       onConnect: (edge) => emit('connect', edge)
     },
-    { readonly: !editable.value, pan: props.viewport === 'free', snap: props.snap }
+    {
+      readonly: !editable.value,
+      pan: props.viewport === 'free',
+      wheelBehavior: props.wheelBehavior,
+      snap: props.snap
+    }
   )
-  flow.controller.value = controller
+  if (flow) flow.controller.value = controller
 
   unsubscribers.push(props.store.subscribe(onStoreChange))
   unsubscribers.push(
@@ -513,7 +551,7 @@ const teardown = () => {
   renderer?.dispose()
   renderer = null
   hostEl = null
-  flow.controller.value = null
+  if (flow) flow.controller.value = null
 }
 
 onMounted(mount)
@@ -537,9 +575,29 @@ watch(
 )
 
 watch(
+  () => props.wheelBehavior,
+  (wheelBehavior) => {
+    if (controller) controller.wheelBehavior = wheelBehavior
+  }
+)
+
+watch(
   () => props.snap,
   (snap) => {
     controller?.setSnap(snap)
+  }
+)
+
+watch(
+  () => props.theme,
+  (theme) => {
+    if (renderer?.setTheme) {
+      renderer.setTheme(theme)
+      invalidate()
+    } else if (renderer) {
+      teardown()
+      void nextTick().then(mount)
+    }
   }
 )
 
@@ -551,7 +609,7 @@ watch(
 )
 
 watch(
-  () => [props.store, props.backend, props.theme, props.createRenderer] as const,
+  () => [props.store, props.backend, props.createRenderer] as const,
   async () => {
     teardown()
     await nextTick()
@@ -579,7 +637,7 @@ defineExpose(handle)
     :class="{ 'is-drop-target': isDragOver, 'is-static': interaction === 'none' }"
     :style="{ cursor }"
     :tabindex="interaction === 'none' ? undefined : 0"
-    aria-label="Flow chart canvas"
+    :aria-label="messages.canvas.ariaLabel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
@@ -612,6 +670,8 @@ defineExpose(handle)
 </template>
 
 <style scoped lang="scss">
+$accent: var(--auxer-accent, var(--flow-accent, #18a058));
+
 .flow-surface {
   position: relative;
   width: 100%;
@@ -621,7 +681,7 @@ defineExpose(handle)
   user-select: none;
 
   &.is-drop-target {
-    box-shadow: inset 0 0 0 2px rgb(24 160 88 / 60%);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, $accent 60%, transparent);
   }
 
   // A static picture must not swallow touch scrolling.
@@ -641,10 +701,10 @@ defineExpose(handle)
   transform: translate(-50%, -50%);
   height: 28px;
   padding: 0 8px;
-  border: 2px solid #18a058;
+  border: 2px solid $accent;
   border-radius: 6px;
-  background: #ffffff;
-  color: rgb(0 0 0 / 88%);
+  background: var(--auxer-surface, #ffffff);
+  color: var(--auxer-text, rgb(0 0 0 / 88%));
   font-size: 13px;
   text-align: center;
   box-shadow: 0 4px 12px rgb(0 0 0 / 16%);

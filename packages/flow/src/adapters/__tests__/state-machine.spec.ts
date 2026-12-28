@@ -71,9 +71,11 @@ describe('createStateMachine', () => {
     // A display label replaces the action, and branches of one transition share a group.
     expect(store.getEdge('transition-5-0')).toMatchObject({
       label: '验收',
-      labelLines: ['客户、项目经理'],
+      labelLines: ['客户, 项目经理'],
       groupId: 'transition-5'
     })
+    const customSep = createStateMachine(SPEC, { roles: ROLES, roleSeparator: '、' })
+    expect(customSep.store.getEdge('transition-5-0')?.labelLines).toEqual(['客户、项目经理'])
     expect(store.getEdge('transition-5-1')?.groupId).toBe('transition-5')
     // A blank action marks the transition as invalid instead of vanishing.
     expect(store.getEdge('transition-6-0')).toMatchObject({ accent: 'danger', label: undefined })
@@ -87,11 +89,11 @@ describe('createStateMachine', () => {
       new Set([...store.nodes.values()].map((node) => `${node.position.x},${node.position.y}`)).size
     ).toBe(7)
     expect(unreachable).toEqual(['dropped'])
-    expect(store.getNode('草稿')?.appearance).toEqual({ accent: 'primary', badge: '初始' })
+    expect(store.getNode('草稿')?.appearance).toEqual({ accent: 'primary', badge: 'Initial' })
     expect(store.getNode('dropped')?.appearance).toEqual({
       stroke: 'dashed',
       accent: 'warning',
-      badge: '不可达'
+      badge: 'Unreachable'
     })
     expect(store.getNode('待确认')?.appearance).toBeUndefined()
     // A derived diagram has nothing to undo.
@@ -133,6 +135,8 @@ describe('createStateMachine', () => {
       { id: 'out', x: 0.5, y: 1, direction: 'down' },
       { id: 'back', x: 1, y: 0.5, direction: 'right' }
     ])
+    // Per-node ports follow TB without mutating the registry's default definition.
+    expect(narrow.store.getNode('草稿')?.ports).toEqual(narrow.nodeType.ports)
 
     expect(createStateMachine(SPEC, { containerWidth: 5000 }).layout.direction).toBe('LR')
     expect(createStateMachine(SPEC, { direction: 'TB' }).layout.direction).toBe('TB')
@@ -147,7 +151,7 @@ describe('createStateMachine', () => {
     expect(model.store).toBe(store)
     expect(store.nodes.size).toBe(7)
     expect(store.getNode('step')).toBeUndefined()
-    expect(store.nodeTypes.get('state')?.label).toBe('状态')
+    expect(store.nodeTypes.get('state')?.label).toBe('State')
     expect(store.nodeTypes.get('step')).toBeDefined()
   })
 

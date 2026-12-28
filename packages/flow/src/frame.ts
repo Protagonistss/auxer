@@ -102,10 +102,14 @@ const collectFocus = (
     else if (hover.kind === 'edge') includeEdge(hover.id)
   }
 
-  // Expand multi-source hyperedge branches that share a logical `groupId`.
+  // Expand multi-source hyperedge branches that share a logical `groupId` in O(groupSize).
   if (focusedGroups.size > 0) {
-    for (const edge of store.edges.values()) {
-      if (edge.groupId && focusedGroups.has(edge.groupId)) {
+    for (const groupId of focusedGroups) {
+      const members = store.groupEdgeIds(groupId)
+      if (!members) continue
+      for (const edgeId of members) {
+        const edge = store.getEdge(edgeId)
+        if (!edge) continue
         focusedEdgeIds.add(edge.id)
         focusedNodeIds.add(edge.source.node)
         focusedNodeIds.add(edge.target.node)

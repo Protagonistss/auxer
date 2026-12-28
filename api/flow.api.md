@@ -26,28 +26,10 @@ export interface ApplyLayoutOptions {
 }
 
 // @public
-export const applyLayoutResult: (store: FlowStore, result: LayoutResult, input?: Pick<ApplyLayoutOptions, "recordHistory">) => void;
-
-// @public
-export const applyStateMachine: (store: FlowStore, spec: StateMachineSpec, options?: StateMachineOptions) => StateMachineModel;
-
-// @public
-export const attachLayoutWorkerHandler: (scope: {
-    addEventListener(type: "message", listener: (event: MessageEvent<LayoutWorkerRequest>) => void): void;
-    postMessage(message: LayoutWorkerResponse): void;
-}) => void;
-
-// @public
 export const bezierRouter: EdgeRouterFn;
 
 // @public
-export const boundsOfPoints: (points: readonly Point[]) => Rect;
-
-// @public
 export const buildFrame: (store: FlowStore, view: FrameView) => FlowFrame;
-
-// @public
-export const buildSvgEdgePath: (edge: EdgeGeometry, roundCorners: boolean) => string;
 
 // @public (undocumented)
 export type BuiltInEdgeRouter = 'bezier' | 'orthogonal' | 'straight' | 'bus';
@@ -56,84 +38,16 @@ export type BuiltInEdgeRouter = 'bezier' | 'orthogonal' | 'straight' | 'bus';
 export const busRouter: EdgeRouterFn;
 
 // @public
-export class CanvasRenderer implements FlowRenderer {
-    constructor(canvas: HTMLCanvasElement, input: CanvasRendererOptions);
-    // (undocumented)
-    readonly canvas: HTMLCanvasElement;
-    // (undocumented)
-    dispose(): void;
-    // (undocumented)
-    render(frame: FlowFrame): void;
-    // (undocumented)
-    resize(size: Size, dpr: number): void;
-}
-
-// @public (undocumented)
-export interface CanvasRendererOptions {
-    nodeTypes: NodeTypeRegistry;
-    // (undocumented)
-    theme?: ThemeOverrides;
-}
-
-// @public (undocumented)
-export interface CanvasTheme {
-    accent: Readonly<Record<Accent, string>>;
-    // (undocumented)
-    background: string;
-    // (undocumented)
-    edge: string;
-    // (undocumented)
-    edgeActive: string;
-    // (undocumented)
-    edgeLabelDetail: string;
-    // (undocumented)
-    edgeLabelFill: string;
-    // (undocumented)
-    edgeLabelStroke: string;
-    // (undocumented)
-    edgeLabelText: string;
-    // (undocumented)
-    grid: string;
-    // (undocumented)
-    guide: string;
-    // (undocumented)
-    handle: string;
-    // (undocumented)
-    handleStroke: string;
-    // (undocumented)
-    label: string;
-    // (undocumented)
-    marquee: string;
-    // (undocumented)
-    marqueeFill: string;
-    nodeFill: string;
-    // (undocumented)
-    nodeFillByType: Readonly<Record<string, string>>;
-    // (undocumented)
-    nodeHover: string;
-    // (undocumented)
-    nodeStroke: string;
-    // (undocumented)
-    port: string;
-    // (undocumented)
-    portStroke: string;
-    // (undocumented)
-    selection: string;
-}
-
-// @public
 export interface Change {
     // (undocumented)
     ids?: readonly string[];
+    structural?: boolean;
     // (undocumented)
     type: ChangeType;
 }
 
 // @public (undocumented)
 export type ChangeType = 'document' | 'nodes' | 'edges' | 'selection' | 'history' | 'viewport' | 'hover';
-
-// @public (undocumented)
-export const clamp: (value: number, min: number, max: number) => number;
 
 // @public (undocumented)
 export interface ClipboardSnapshot {
@@ -166,15 +80,6 @@ export interface ComputeEdgeOptions {
     waypoints?: readonly Point[];
 }
 
-// @public
-export const computeLayeredLayout: (graph: LayoutGraph, options?: LayeredLayoutOptions) => LayoutResult;
-
-// @public
-export const computeResizedRect: (origin: Rect, handle: ResizeHandle, dx: number, dy: number, minWidth?: number, minHeight?: number) => Rect;
-
-// @public
-export const computeSnap: (store: FlowStore, draggingIds: ReadonlySet<string>, dragBox: Rect, input: SnapOptions) => SnapResult;
-
 // @public (undocumented)
 export interface ControllerHost {
     getSize(): Size;
@@ -193,51 +98,20 @@ export interface ControllerOptions {
     panOnDrag?: boolean;
     readonly?: boolean;
     snap?: boolean;
+    wheelBehavior?: WheelBehavior;
 }
 
 // @public
 export const createId: (prefix: string) => string;
 
-// @public
-export const createLayoutWorker: (createWorker?: () => Worker) => LayoutWorkerClient;
-
-// @public
-export const createStateMachine: (spec: StateMachineSpec, options?: StateMachineOptions) => StateMachineModel;
-
 // @public (undocumented)
 export type Cursor = 'default' | 'move' | 'grab' | 'grabbing' | 'crosshair' | 'nwse-resize' | 'nesw-resize' | 'ns-resize' | 'ew-resize';
 
 // @public (undocumented)
-export const cursorForResizeHandle: (handle: ResizeHandle) => "nwse-resize" | "nesw-resize" | "ns-resize" | "ew-resize";
-
-// @public (undocumented)
 export const defaultEdgeRouters: Readonly<Record<string, EdgeRouterFn>>;
-
-// @public (undocumented)
-export interface DefaultLayoutStoreOptions extends ApplyLayoutOptions {
-    // (undocumented)
-    engine?: undefined;
-    // (undocumented)
-    options?: LayeredLayoutOptions;
-}
 
 // @public
 export const defaultNodeTypes: readonly NodeTypeDefinition[];
-
-// @public (undocumented)
-export const defaultTheme: CanvasTheme;
-
-// @public (undocumented)
-export const deserializeLayoutResult: (data: SerializedLayoutResult) => LayoutResult;
-
-// @public
-export const distance: (a: Point, b: Point) => number;
-
-// @public
-export const distanceToPolyline: (point: Point, points: readonly Point[]) => number;
-
-// @public
-export const distanceToSegment: (point: Point, a: Point, b: Point) => number;
 
 // @public (undocumented)
 export interface EdgeEndpoint {
@@ -361,15 +235,6 @@ export type EditTarget = {
     id: string;
 };
 
-// @public (undocumented)
-export const expandRect: (box: Rect, margin: number) => Rect;
-
-// @public (undocumented)
-export const extractLayoutGraph: (store: FlowStore) => {
-    nodes: LayoutNodeInput[];
-    edges: LayoutEdgeInput[];
-};
-
 // @public
 export const fitViewport: (bounds: Rect, size: Size, padding?: number, maxZoom?: number) => Viewport;
 
@@ -387,7 +252,7 @@ export class FlowClipboard {
 // @public
 export class FlowController {
     constructor(host: ControllerHost, input?: ControllerOptions);
-    addNodeAtCenter(type: string): string;
+    addNodeAtCenter(type: string): string | null;
     cancelGesture(): void;
     // (undocumented)
     readonly clipboard: FlowClipboard;
@@ -406,7 +271,7 @@ export class FlowController {
     // (undocumented)
     keyUp(event: KeyInfo): boolean;
     // (undocumented)
-    mode: InteractionMode;
+    mode: GestureState;
     // (undocumented)
     get overlay(): Overlay;
     // (undocumented)
@@ -439,6 +304,8 @@ export class FlowController {
     tool: Tool;
     // (undocumented)
     wheel(event: WheelInfo): void;
+    // (undocumented)
+    wheelBehavior: WheelBehavior;
     // (undocumented)
     zoomBy(factor: number): void;
 }
@@ -528,6 +395,7 @@ export interface FlowNode {
     id: string;
     // (undocumented)
     label: string;
+    ports?: readonly PortDefinition[];
     position: Point;
     resizable?: boolean;
     selectable?: boolean;
@@ -535,16 +403,6 @@ export interface FlowNode {
     type: string;
     // (undocumented)
     width: number;
-}
-
-// @public
-export interface FlowRenderer {
-    // (undocumented)
-    dispose(): void;
-    // (undocumented)
-    render(frame: FlowFrame): void;
-    // (undocumented)
-    resize(size: Size, dpr: number): void;
 }
 
 // @public
@@ -561,7 +419,7 @@ export class FlowStore {
     // (undocumented)
     addToSelection(ids: Iterable<string>): void;
     applyLayout(positions: Iterable<readonly [id: string, position: Point]>, input?: ApplyLayoutOptions): void;
-    begin(): void;
+    begin(input?: TransactionOptions): void;
     cancel(): void;
     canConnect(source: EdgeEndpoint, target: EdgeEndpoint): boolean;
     // (undocumented)
@@ -580,26 +438,26 @@ export class FlowStore {
     connectedEdges(nodeId: string): FlowEdge[];
     contentBounds(): Rect | null;
     deleteSelection(): number;
+    dispose(): void;
     edgeGeometry(id: string): EdgeGeometry | null;
     // (undocumented)
     readonly edgeRouters: EdgeRouterRegistry;
-    // (undocumented)
-    readonly edges: Map<string, FlowEdge>;
+    get edges(): ReadonlyMap<string, FlowEdge>;
     fitView(size: Size, padding?: number, maxZoom?: number): void;
     // (undocumented)
     getEdge(id: string): FlowEdge | undefined;
     // (undocumented)
     getNode(id: string): FlowNode | undefined;
-    // (undocumented)
-    hover: Hover;
+    groupEdgeIds(groupId: string): ReadonlySet<string> | undefined;
+    get hover(): Hover;
     get hoverVersion(): number;
     // (undocumented)
     incomingEdges(nodeId: string): FlowEdge[];
     load(document: FlowDocument): void;
     // (undocumented)
     nodeDefinition(node: FlowNode | string): NodeTypeDefinition;
-    // (undocumented)
-    readonly nodes: Map<string, FlowNode>;
+    nodePorts(node: FlowNode): readonly PortDefinition[];
+    get nodes(): ReadonlyMap<string, FlowNode>;
     // (undocumented)
     readonly nodeTypes: NodeTypeRegistry;
     // (undocumented)
@@ -623,7 +481,7 @@ export class FlowStore {
     get sceneVersion(): number;
     // (undocumented)
     selectAll(): void;
-    readonly selection: Set<string>;
+    get selection(): ReadonlySet<string>;
     get selectionVersion(): number;
     setEdgesRouter(router: EdgeRouter, input?: {
         recordHistory?: boolean;
@@ -639,13 +497,12 @@ export class FlowStore {
     toDocument(): FlowDocument;
     // (undocumented)
     toggleInSelection(id: string): void;
-    transaction<T>(fn: () => T): T;
+    transaction<T>(fn: () => T, options?: TransactionOptions): T;
     // (undocumented)
     undo(): boolean;
     updateEdge(id: string, patch: EdgePatch): boolean;
     updateNode(id: string, patch: NodePatch): boolean;
-    // (undocumented)
-    viewport: Viewport;
+    get viewport(): Readonly<Viewport>;
     get viewportVersion(): number;
     zoomAt(anchor: Point, factor: number): void;
 }
@@ -689,10 +546,10 @@ export interface FrameView {
 }
 
 // @public
-export const hitTest: (store: FlowStore, world: Point, zoom: number) => Hover;
+export type GestureState = 'idle' | 'panning' | 'dragging' | 'resizing' | 'marquee' | 'connecting';
 
 // @public
-export const hitTestResizeHandle: (node: FlowNode, world: Point, zoom: number) => ResizeHandle | null;
+export const hitTest: (store: FlowStore, world: Point, zoom: number) => Hover;
 
 // @public (undocumented)
 export type Hover = {
@@ -706,9 +563,6 @@ export type Hover = {
     node: string;
     port: string;
 } | null;
-
-// @public (undocumented)
-export type InteractionMode = 'idle' | 'panning' | 'dragging' | 'resizing' | 'marquee' | 'connecting';
 
 // @public (undocumented)
 export interface KeyInfo {
@@ -727,133 +581,13 @@ export interface KeyInfo {
 }
 
 // @public (undocumented)
-export const layeredLayout: LayoutEngine<LayeredLayoutOptions>;
-
-// @public (undocumented)
-export interface LayeredLayoutOptions {
-    autoSwitchWidth?: number;
-    direction?: LayoutDirection;
-    feedbackLaneGap?: number;
-    nodeGap?: number;
-    padding?: Point;
-    rankGap?: number;
-    rootIds?: readonly string[];
-}
-
-// @public (undocumented)
-export type LayoutDirection = 'LR' | 'TB';
-
-// @public (undocumented)
-export interface LayoutEdgeInput {
-    groupId?: string;
-    // (undocumented)
-    id: string;
-    labelHeight?: number;
-    labelWidth?: number;
-    // (undocumented)
-    source: string;
-    // (undocumented)
-    target: string;
-}
-
-// @public (undocumented)
-export interface LayoutEngine<Options = Record<string, unknown>> {
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    run(graph: LayoutGraph, options?: Options): LayoutResult;
-}
-
-// @public (undocumented)
-export interface LayoutGraph {
-    // (undocumented)
-    edges: readonly LayoutEdgeInput[];
-    // (undocumented)
-    nodes: readonly LayoutNodeInput[];
-}
-
-// @public (undocumented)
-export interface LayoutNodeInput {
-    // (undocumented)
-    height: number;
-    // (undocumented)
-    id: string;
-    // (undocumented)
-    width: number;
-}
-
-// @public (undocumented)
-export interface LayoutResult {
-    // (undocumented)
-    bounds: Size;
-    // (undocumented)
-    direction: LayoutDirection;
-    feedbackEdges: Set<string>;
-    junctions: Map<string, Point>;
-    positions: Map<string, Point>;
-    unreachable: string[];
-    waypoints: Map<string, Point[]>;
-}
-
-// @public
-export function layoutStore(store: FlowStore, config?: DefaultLayoutStoreOptions): LayoutResult;
-
-// @public (undocumented)
-export function layoutStore<Options>(store: FlowStore, config: LayoutStoreOptions<Options>): LayoutResult;
-
-// @public (undocumented)
-export interface LayoutStoreOptions<Options> extends ApplyLayoutOptions {
-    // (undocumented)
-    engine: LayoutEngine<Options>;
-    // (undocumented)
-    options?: Options;
-}
-
-// @public (undocumented)
-export interface LayoutWorkerClient {
-    // (undocumented)
-    dispose(): void;
-    // (undocumented)
-    run(graph: LayoutGraph, options?: LayeredLayoutOptions): Promise<LayoutResult>;
-}
-
-// @public (undocumented)
-export interface LayoutWorkerRequest {
-    // (undocumented)
-    graph: LayoutGraph;
-    // (undocumented)
-    id: number;
-    // (undocumented)
-    options?: LayeredLayoutOptions;
-}
-
-// @public (undocumented)
-export interface LayoutWorkerResponse {
-    // (undocumented)
-    error?: string;
-    // (undocumented)
-    id: number;
-    // (undocumented)
-    result?: SerializedLayoutResult;
-}
-
-// @public (undocumented)
 export type Listener = (change: Change) => void;
 
 // @public (undocumented)
 export const MAX_ZOOM = 8;
 
 // @public (undocumented)
-export const MIN_NODE_HEIGHT = 32;
-
-// @public (undocumented)
-export const MIN_NODE_WIDTH = 48;
-
-// @public (undocumented)
 export const MIN_ZOOM = 0.05;
-
-// @public
-export const niceStep: (minimum: number) => number;
 
 // @public
 export interface NodeAppearance {
@@ -861,9 +595,6 @@ export interface NodeAppearance {
     badge?: string;
     stroke?: 'solid' | 'dashed';
 }
-
-// @public
-export const nodeContainsPoint: (node: FlowNode, shape: NodeShape, point: Point) => boolean;
 
 // @public (undocumented)
 export interface NodeInput {
@@ -879,6 +610,8 @@ export interface NodeInput {
     // (undocumented)
     label?: string;
     // (undocumented)
+    ports?: readonly PortDefinition[];
+    // (undocumented)
     position: Point;
     // (undocumented)
     resizable?: boolean;
@@ -891,7 +624,7 @@ export interface NodeInput {
 }
 
 // @public (undocumented)
-export type NodePatch = Partial<Pick<FlowNode, 'label' | 'position' | 'width' | 'height' | 'data' | 'draggable' | 'selectable' | 'resizable' | 'appearance'>>;
+export type NodePatch = Partial<Pick<FlowNode, 'label' | 'position' | 'width' | 'height' | 'ports' | 'data' | 'draggable' | 'selectable' | 'resizable' | 'appearance'>>;
 
 // @public (undocumented)
 export const nodeRect: (node: FlowNode) => Rect;
@@ -923,8 +656,16 @@ export class NodeTypeRegistry {
     // (undocumented)
     get(type: string): NodeTypeDefinition | undefined;
     // (undocumented)
+    has(type: string): boolean;
+    // (undocumented)
     list(): NodeTypeDefinition[];
+    // (undocumented)
+    remove(type: string): boolean;
+    subscribe(listener: NodeTypeRegistryListener): () => void;
 }
+
+// @public (undocumented)
+export type NodeTypeRegistryListener = () => void;
 
 // @public
 export const orthogonalRouter: EdgeRouterFn;
@@ -978,9 +719,6 @@ export interface PointerInfo {
     y: number;
 }
 
-// @public
-export const PORT_RADIUS = 5;
-
 // @public (undocumented)
 export interface PortAnchor {
     // (undocumented)
@@ -1020,69 +758,10 @@ export interface Rect {
 }
 
 // @public (undocumented)
-export const rect: (position: Point, size: Size) => Rect;
-
-// @public (undocumented)
-export const rectArea: (box: Rect) => number;
-
-// @public (undocumented)
-export const rectCenter: (box: Rect) => Point;
-
-// @public (undocumented)
-export const rectContainsPoint: (box: Rect, point: Point) => boolean;
-
-// @public
-export const rectFromPoints: (a: Point, b: Point) => Rect;
-
-// @public (undocumented)
-export const rectsIntersect: (a: Rect, b: Rect) => boolean;
-
-// @public (undocumented)
-export const RESIZE_HANDLE_SIZE = 7;
-
-// @public (undocumented)
 export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
 // @public (undocumented)
-export interface ResizeHandlePoint {
-    // (undocumented)
-    handle: ResizeHandle;
-    // (undocumented)
-    point: Point;
-}
-
-// @public
-export const resizeHandlePoints: (node: FlowNode) => ResizeHandlePoint[];
-
-// @public
-export const resolveTheme: (overrides?: ThemeOverrides) => CanvasTheme;
-
-// @public (undocumented)
-export const routeWaypoints: (source: PortAnchor, target: PortAnchor, waypoints: readonly Point[], cornerRadius: number) => EdgeRouteOutput;
-
-// @public (undocumented)
 export const screenToWorld: (viewport: Viewport, point: Point) => Point;
-
-// @public (undocumented)
-export interface SerializedLayoutResult {
-    // (undocumented)
-    bounds: Size;
-    // (undocumented)
-    direction: LayoutDirection;
-    // (undocumented)
-    feedbackEdges: string[];
-    // (undocumented)
-    junctions: Array<[string, Point]>;
-    // (undocumented)
-    positions: Array<[string, Point]>;
-    // (undocumented)
-    unreachable: string[];
-    // (undocumented)
-    waypoints: Array<[string, Point[]]>;
-}
-
-// @public (undocumented)
-export const serializeLayoutResult: (result: LayoutResult) => SerializedLayoutResult;
 
 // @public (undocumented)
 export interface Size {
@@ -1090,24 +769,6 @@ export interface Size {
     height: number;
     // (undocumented)
     width: number;
-}
-
-// @public (undocumented)
-export interface SnapOptions {
-    gridSize?: number;
-    searchRadiusPx?: number;
-    thresholdPx?: number;
-    zoom: number;
-}
-
-// @public (undocumented)
-export interface SnapResult {
-    // (undocumented)
-    dx: number;
-    // (undocumented)
-    dy: number;
-    // (undocumented)
-    guides: AlignmentGuide[];
 }
 
 // @public
@@ -1152,90 +813,18 @@ export interface SpatialIndex {
 }
 
 // @public (undocumented)
-export const STATE_NODE_TYPE = "state";
-
-// @public (undocumented)
-export interface StateMachineModel {
-    // (undocumented)
-    layout: LayoutResult;
-    nodeType: NodeTypeDefinition;
-    // (undocumented)
-    store: FlowStore;
-    unreachable: readonly string[];
-}
-
-// @public (undocumented)
-export interface StateMachineOptions {
-    badges?: {
-        initial?: string;
-        unreachable?: string;
-    };
-    containerWidth?: number;
-    direction?: LayoutDirection;
-    roles?: Readonly<Record<string, string>>;
-}
-
-// @public (undocumented)
-export interface StateMachineSpec {
-    // (undocumented)
-    initial: string;
-    // (undocumented)
-    states: readonly (string | StateMachineState)[];
-    // (undocumented)
-    transitions: readonly StateMachineTransition[];
-}
-
-// @public
-export interface StateMachineState {
-    label?: string;
-    value: string;
-}
-
-// @public (undocumented)
-export interface StateMachineTransition {
-    action: string;
-    from: string | readonly string[];
-    label?: string;
-    roles?: readonly string[];
-    // (undocumented)
-    to: string;
-    visibleOn?: string;
-}
-
-// @public
-export const stateNodeType: (direction: LayoutDirection) => NodeTypeDefinition;
-
-// @public (undocumented)
 export const straightRouter: EdgeRouterFn;
-
-// @public
-export class SvgRenderer implements FlowRenderer {
-    constructor(svg: SVGSVGElement, input: SvgRendererOptions);
-    // (undocumented)
-    dispose(): void;
-    // (undocumented)
-    render(frame: FlowFrame): void;
-    // (undocumented)
-    resize(size: Size, _dpr: number): void;
-    // (undocumented)
-    readonly svg: SVGSVGElement;
-}
-
-// @public (undocumented)
-export interface SvgRendererOptions {
-    // (undocumented)
-    nodeTypes: NodeTypeRegistry;
-    // (undocumented)
-    theme?: ThemeOverrides;
-}
-
-// @public
-export type ThemeOverrides = Partial<Omit<CanvasTheme, 'accent'>> & {
-    accent?: Partial<Record<Accent, string>>;
-};
 
 // @public (undocumented)
 export type Tool = 'select' | 'hand';
+
+// @public (undocumented)
+export interface TransactionOptions {
+    recordHistory?: boolean;
+}
+
+// @public
+export const validateDocument: (document: FlowDocument, nodeTypes: NodeTypeRegistry) => void;
 
 // @public
 export interface Viewport {
@@ -1249,6 +838,9 @@ export interface Viewport {
 
 // @public
 export const visibleWorldRect: (viewport: Viewport, size: Size) => Rect;
+
+// @public (undocumented)
+export type WheelBehavior = 'zoom' | 'pan' | 'auto';
 
 // @public (undocumented)
 export interface WheelInfo {

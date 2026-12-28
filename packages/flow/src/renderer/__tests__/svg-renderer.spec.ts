@@ -134,6 +134,11 @@ describe('SvgRenderer', () => {
     expect(svg.getAttribute('role')).toBe('group')
     expect(group?.getAttribute('role')).toBe('button')
     expect(group?.getAttribute('aria-label')).toBe('开始')
+
+    // Hot-updating theme updates SVG colors without reconstructing the renderer.
+    renderer.setTheme({ background: '#112233' })
+    renderer.render(buildFrame(store, view))
+    expect(svg.querySelector('rect')?.getAttribute('fill')).toBe('#112233')
     renderer.dispose()
   })
 })

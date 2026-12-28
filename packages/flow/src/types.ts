@@ -72,6 +72,8 @@ export interface FlowNode {
   position: Point
   width: number
   height: number
+  /** Optional per-node port definitions that override `NodeTypeDefinition.ports`. */
+  ports?: readonly PortDefinition[]
   /** Domain-specific payload kept alongside the node. */
   data?: Record<string, unknown>
   /** When `false`, the node cannot be dragged by user gestures. Defaults to `true`. */
