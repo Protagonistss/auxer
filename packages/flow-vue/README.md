@@ -1,6 +1,13 @@
 # @auxer/flow-vue
 
-Lightweight Vue 3 bindings for `@auxer/flow` with zero UI library dependencies.
+<p>
+  <a href="https://www.npmjs.com/package/@auxer/flow-vue"><img src="https://img.shields.io/npm/v/@auxer/flow-vue?color=18a058&style=flat-square" alt="npm version" /></a>
+  <a href="https://auxer.netlify.app/guide/vue"><img src="https://img.shields.io/badge/docs-auxer.netlify.app-18a058?style=flat-square" alt="Documentation" /></a>
+  <a href="https://github.com/Protagonistss/auxer/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/@auxer/flow-vue?style=flat-square" alt="MIT License" /></a>
+</p>
+
+Lightweight Vue 3 bindings for [`@auxer/flow`](https://www.npmjs.com/package/@auxer/flow) — zero UI
+component library dependencies, zero third-party drag-and-drop runtime dependencies.
 
 ## Install
 
@@ -14,9 +21,9 @@ Import the stylesheet once in your app entry:
 import '@auxer/flow-vue/style.css'
 ```
 
-## Standalone canvas
+## Standalone `<FlowCanvas>`
 
-`<FlowCanvas>` works on its own — no provider required:
+Works on its own without a provider:
 
 ```vue
 <script setup lang="ts">
@@ -28,15 +35,16 @@ store.addNodeAt('step', { x: 200, y: 150 })
 </script>
 
 <template>
-  <FlowCanvas :store="store" backend="svg" interaction="select" viewport="fit" />
+  <div style="height: 480px">
+    <FlowCanvas :store="store" backend="svg" interaction="select" viewport="fit" />
+  </div>
 </template>
 ```
 
-## Editor shell
+## Full `<FlowEditor>`
 
-`<FlowEditor>` bundles the toolbar, node palette, canvas, minimap and HUD with full prop/event
-forwarding, slots (`#toolbar`, `#palette`, `#minimap`, `#hud`, `#overlay`) and built-in i18n
-(`enUS`, `zhCN`):
+Bundles toolbar, node palette, canvas, minimap and HUD with full prop/event forwarding, slots
+(`#toolbar`, `#palette`, `#minimap`, `#hud`, `#overlay`), and built-in i18n (`enUS`, `zhCN`):
 
 ```vue
 <script setup lang="ts">
@@ -53,7 +61,8 @@ const store = new FlowStore()
 
 ## Theming
 
-Customize built-in chrome with CSS custom properties:
+Override CSS custom properties to match your design system, and pass `:theme="{ ... }"` for live
+Canvas/SVG theme updates without remounting:
 
 ```css
 :root {
@@ -65,7 +74,7 @@ Customize built-in chrome with CSS custom properties:
 }
 ```
 
-Pass `:theme="{ ... }"` to update Canvas/SVG colors dynamically without re-mounting the renderer.
+Full documentation and interactive demo: **https://auxer.netlify.app/**
 
 ## License
 
