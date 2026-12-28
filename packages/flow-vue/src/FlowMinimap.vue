@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { resolveTheme, type CanvasTheme, type ThemeOverrides } from '@auxer/flow'
 import { visibleWorldRect, type FlowStore, type Rect, type Size } from '@auxer/flow'
-import { defaultTheme, type CanvasTheme } from '@auxer/flow'
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 
 const props = withDefaults(
@@ -10,7 +10,7 @@ const props = withDefaults(
     canvasSize: Size
     width?: number
     height?: number
-    theme?: Partial<CanvasTheme>
+    theme?: ThemeOverrides
   }>(),
   {
     width: 184,
@@ -29,11 +29,7 @@ let unsubscribe: (() => void) | null = null
 
 const PAD = 10
 
-const resolvedTheme = (): CanvasTheme => ({
-  ...defaultTheme,
-  ...props.theme,
-  nodeFillByType: { ...defaultTheme.nodeFillByType, ...props.theme?.nodeFillByType }
-})
+const resolvedTheme = (): CanvasTheme => resolveTheme(props.theme)
 
 const worldToMini = (bounds: Rect) => {
   const innerW = props.width - PAD * 2

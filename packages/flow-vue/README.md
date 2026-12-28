@@ -67,6 +67,23 @@ Set `:inline-edit="false"` to answer `editRequest` with your own editor instead 
 label input. A template ref yields a `FlowCanvasHandle` with `fitView()`, `getController()`,
 `getSize()` and friends.
 
+## Appearance
+
+Looks are split the way the engine is: nodes and edges carry _semantics_, the theme carries _colors_.
+
+```ts
+store.updateNode(draft.id, { appearance: { accent: 'primary', badge: '初始' } })
+store.updateNode(orphan.id, {
+  appearance: { stroke: 'dashed', accent: 'warning', badge: '没有流转能到这里' }
+})
+store.updateEdge(edge.id, { accent: 'danger' }) // e.g. a transition that fails validation
+```
+
+`accent` is a closed set — `'primary' | 'warning' | 'danger'` — that `theme.accent` maps to colors, so a
+document never hard-codes a palette. The Canvas and the SVG backend draw the same cues: an accented
+border, a dashed border, a badge on the top-right corner, an accented edge. Theme overrides go down
+to a single color: `:theme="{ accent: { danger: '#c92a2a' } }"`.
+
 ## Binding another framework
 
 The engine is framework agnostic: subscribe to the store, convert your framework's events into the

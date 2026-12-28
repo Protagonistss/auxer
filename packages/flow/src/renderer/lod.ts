@@ -3,6 +3,17 @@ export const NODE_LABEL_SIZE = 13
 export const EDGE_LABEL_SIZE = 11
 export const EDGE_DETAIL_SIZE = 10
 
+/** Node badges: a short annotation sitting on a node's top-right corner. */
+export const BADGE_SIZE = 10
+export const BADGE_HEIGHT = 16
+export const BADGE_PADDING = 6
+/** Both renderers size badges from this estimate, so they agree without measuring text. */
+export const estimateBadgeWidth = (text: string): number => {
+  let ems = 0
+  for (const char of text) ems += (char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.6
+  return Math.ceil(ems * BADGE_SIZE + BADGE_PADDING * 2)
+}
+
 /** Labels are drawn once they are at least this many screen pixels tall. */
 export const MIN_LABEL_PIXELS = 6
 /** Ports, arrowheads and edge labels appear at or above this zoom level. */

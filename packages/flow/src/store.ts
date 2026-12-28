@@ -6,11 +6,13 @@ import { fitViewport, panViewport, zoomViewport } from './math/viewport'
 import { NodeTypeRegistry } from './node-types'
 import { SpatialHashGrid } from './spatial/grid'
 import type {
+  Accent,
   EdgeEndpoint,
   EdgeRouter,
   FlowDocument,
   FlowEdge,
   FlowNode,
+  NodeAppearance,
   NodeTypeDefinition,
   Point,
   PortDefinition,
@@ -52,6 +54,7 @@ export interface NodeInput {
   draggable?: boolean
   selectable?: boolean
   resizable?: boolean
+  appearance?: NodeAppearance
   /** Defaults to a generated id. Pass one to restore a node exactly. */
   id?: string
 }
@@ -66,6 +69,7 @@ export interface EdgeInput {
   junction?: Point
   groupId?: string
   cornerRadius?: number
+  accent?: Accent
   data?: Record<string, unknown>
   /** Defaults to a generated id. Pass one to restore an edge exactly. */
   id?: string
@@ -74,7 +78,15 @@ export interface EdgeInput {
 export type NodePatch = Partial<
   Pick<
     FlowNode,
-    'label' | 'position' | 'width' | 'height' | 'data' | 'draggable' | 'selectable' | 'resizable'
+    | 'label'
+    | 'position'
+    | 'width'
+    | 'height'
+    | 'data'
+    | 'draggable'
+    | 'selectable'
+    | 'resizable'
+    | 'appearance'
   >
 >
 
@@ -88,6 +100,7 @@ export type EdgePatch = Partial<
     | 'junction'
     | 'groupId'
     | 'cornerRadius'
+    | 'accent'
     | 'data'
   >
 >
@@ -138,6 +151,14 @@ const cloneData = (
   data: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined => (data ? { ...data } : undefined)
 
+const sameAppearance = (a: NodeAppearance | undefined, b: NodeAppearance | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.stroke === b.stroke &&
+    a.accent === b.accent &&
+    a.badge === b.badge)
+
 const cloneEdgeInput = (edge: FlowEdge): EdgeInput => {
   const copy: EdgeInput = {
     id: edge.id,
@@ -151,6 +172,7 @@ const cloneEdgeInput = (edge: FlowEdge): EdgeInput => {
   if (edge.junction !== undefined) copy.junction = { ...edge.junction }
   if (edge.groupId !== undefined) copy.groupId = edge.groupId
   if (edge.cornerRadius !== undefined) copy.cornerRadius = edge.cornerRadius
+  if (edge.accent !== undefined) copy.accent = edge.accent
   if (edge.data !== undefined) copy.data = cloneData(edge.data)
   return copy
 }
@@ -430,6 +452,7 @@ export class FlowStore {
       if (input.draggable !== undefined) node.draggable = input.draggable
       if (input.selectable !== undefined) node.selectable = input.selectable
       if (input.resizable !== undefined) node.resizable = input.resizable
+      if (input.appearance !== undefined) node.appearance = { ...input.appearance }
 
       if (this.nodes.has(node.id)) throw new Error(`FlowStore: duplicate node id "${node.id}"`)
 
@@ -558,6 +581,12 @@ export class FlowStore {
         else node.resizable = patch.resizable
         changed = true
       }
+      if ('appearance' in patch && !sameAppearance(patch.appearance, node.appearance)) {
+        previous.appearance = node.appearance
+        if (patch.appearance === undefined) delete node.appearance
+        else node.appearance = { ...patch.appearance }
+        changed = true
+      }
 
       if (!changed) return false
       if (geometryChanged) {
@@ -657,6 +686,7 @@ export class FlowStore {
       if (input.junction !== undefined) edge.junction = { ...input.junction }
       if (input.groupId !== undefined) edge.groupId = input.groupId
       if (input.cornerRadius !== undefined) edge.cornerRadius = input.cornerRadius
+      if (input.accent !== undefined) edge.accent = input.accent
       if (input.data !== undefined) edge.data = cloneData(input.data)
 
       if (this.edges.has(edge.id)) throw new Error(`FlowStore: duplicate edge id "${edge.id}"`)
@@ -723,6 +753,12 @@ export class FlowStore {
         previous.cornerRadius = edge.cornerRadius
         if (patch.cornerRadius === undefined) delete edge.cornerRadius
         else edge.cornerRadius = patch.cornerRadius
+        changed = true
+      }
+      if ('accent' in patch && patch.accent !== edge.accent) {
+        previous.accent = edge.accent
+        if (patch.accent === undefined) delete edge.accent
+        else edge.accent = patch.accent
         changed = true
       }
       if ('data' in patch && patch.data !== edge.data) {
@@ -957,6 +993,7 @@ export class FlowStore {
       for (const source of document.nodes) {
         const node: FlowNode = { ...source, position: { ...source.position } }
         if (source.data !== undefined) node.data = cloneData(source.data)
+        if (source.appearance !== undefined) node.appearance = { ...source.appearance }
         this.nodes.set(node.id, node)
         this.#edgesByNode.set(node.id, new Set())
         this.#nodeIndex.insert(node.id, nodeRect(node))
@@ -988,6 +1025,7 @@ export class FlowStore {
       nodes: Array.from(this.nodes.values(), (node) => {
         const copy: FlowNode = { ...node, position: { ...node.position } }
         if (node.data !== undefined) copy.data = cloneData(node.data)
+        if (node.appearance !== undefined) copy.appearance = { ...node.appearance }
         return copy
       }),
       edges: Array.from(this.edges.values(), (edge) => {
@@ -1124,6 +1162,7 @@ export class FlowStore {
       groupId: edge.groupId,
       label: edge.label,
       labelLines: edge.labelLines,
+      accent: edge.accent,
       laneOffset: this.#laneOffset(edge),
       cornerRadius: edge.cornerRadius,
       routers: this.edgeRouters

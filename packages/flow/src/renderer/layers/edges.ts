@@ -21,6 +21,11 @@ export interface DrawEdgesOptions {
   alpha: number
   casing: boolean
   theme: CanvasTheme
+  /**
+   * Draw edges that carry an `accent` in that color instead of `strokeStyle`. Off for the active
+   * pass, so hover and selection feedback win over the accent.
+   */
+  honorAccent?: boolean
 }
 
 const traceEdge = (
@@ -165,7 +170,34 @@ const drawEdgeLabels = (
 export const drawEdgesLayer = (
   ctx: CanvasRenderingContext2D,
   edges: readonly EdgeGeometry[],
-  { zoom, exclude, strokeStyle, screenLineWidth, alpha, casing, theme }: DrawEdgesOptions
+  options: DrawEdgesOptions
+): void => {
+  if (!options.honorAccent) {
+    drawEdgeGroup(ctx, edges, options, options.strokeStyle)
+    return
+  }
+  // One path per color keeps the batched stroke while letting a few edges stand out.
+  const plain: EdgeGeometry[] = []
+  const byColor = new Map<string, EdgeGeometry[]>()
+  for (const edge of edges) {
+    if (edge.accent === undefined) {
+      plain.push(edge)
+      continue
+    }
+    const color = options.theme.accent[edge.accent]
+    let group = byColor.get(color)
+    if (!group) byColor.set(color, (group = []))
+    group.push(edge)
+  }
+  drawEdgeGroup(ctx, plain, options, options.strokeStyle)
+  for (const [color, group] of byColor) drawEdgeGroup(ctx, group, options, color)
+}
+
+const drawEdgeGroup = (
+  ctx: CanvasRenderingContext2D,
+  edges: readonly EdgeGeometry[],
+  { zoom, exclude, screenLineWidth, alpha, casing, theme }: DrawEdgesOptions,
+  strokeStyle: string
 ): void => {
   if (edges.length === 0) return
   const simplify = !casing && zoom < ULTRA_LOW_ZOOM

@@ -2,17 +2,21 @@ import {
   PORT_RADIUS,
   RESIZE_HANDLE_SIZE,
   resizeHandlePoints,
+  type Accent,
   type FlowFrame,
   type FlowNode,
   type NodeShape,
   type NodeTypeRegistry
 } from '../../core'
 import {
+  BADGE_HEIGHT,
+  BADGE_SIZE,
   FONT_FAMILY,
   MIN_LABEL_PIXELS,
   NODE_LABEL_SIZE,
   SIMPLE_SHAPE_ZOOM,
-  ULTRA_LOW_ZOOM
+  ULTRA_LOW_ZOOM,
+  estimateBadgeWidth
 } from '../lod'
 import type { CanvasTheme } from '../theme'
 
@@ -72,9 +76,15 @@ export const drawNodesLayer = (
   const drawStroke = zoom >= ULTRA_LOW_ZOOM
 
   for (const group of groups.values()) group.length = 0
+  // A dash pattern or an accent color is per node, so such nodes leave the batch.
+  const outlined: FlowNode[] = []
   for (let index = 0; index < nodes.length; index++) {
     const node = nodes[index] as FlowNode
     if (exclude?.has(node.id)) continue
+    if (node.appearance?.stroke === 'dashed' || node.appearance?.accent !== undefined) {
+      outlined.push(node)
+      continue
+    }
     let group = groups.get(node.type)
     if (!group) groups.set(node.type, (group = []))
     group.push(node)
@@ -97,6 +107,19 @@ export const drawNodesLayer = (
     }
   }
 
+  for (const node of outlined) {
+    ctx.beginPath()
+    traceShape(ctx, node, nodeTypes.get(node.type)?.shape ?? 'rect', simpleShapes)
+    ctx.fillStyle = theme.nodeFillByType[node.type] ?? theme.nodeFill
+    ctx.fill()
+    if (!drawStroke) continue
+    ctx.lineWidth = 1 / zoom
+    ctx.strokeStyle = accentColor(node.appearance?.accent, theme) ?? theme.nodeStroke
+    if (node.appearance?.stroke === 'dashed') ctx.setLineDash([4 / zoom, 3 / zoom])
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
   if (NODE_LABEL_SIZE * zoom < MIN_LABEL_PIXELS) return
   ctx.fillStyle = theme.label
   ctx.font = `500 ${NODE_LABEL_SIZE}px ${FONT_FAMILY}`
@@ -111,7 +134,40 @@ export const drawNodesLayer = (
       node.position.y + node.height / 2,
       node.width - 12
     )
+    drawBadge(ctx, node, zoom, theme)
   }
+}
+
+const accentColor = (accent: Accent | undefined, theme: CanvasTheme): string | undefined =>
+  accent === undefined ? undefined : theme.accent[accent]
+
+/** A short annotation straddling the node's top-right corner, bordered and lettered in its accent. */
+const drawBadge = (
+  ctx: CanvasRenderingContext2D,
+  node: FlowNode,
+  zoom: number,
+  theme: CanvasTheme
+): void => {
+  const text = node.appearance?.badge
+  if (!text) return
+  const width = estimateBadgeWidth(text)
+  const right = node.position.x + node.width
+  const top = node.position.y - BADGE_HEIGHT / 2
+  const color = accentColor(node.appearance?.accent, theme) ?? theme.label
+
+  // Runs inside the label loop, so it must not leak its fill, font or line width into the next label.
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(right - width, top, width, BADGE_HEIGHT, BADGE_HEIGHT / 2)
+  ctx.fillStyle = theme.edgeLabelFill
+  ctx.fill()
+  ctx.lineWidth = 1 / zoom
+  ctx.strokeStyle = color
+  ctx.stroke()
+  ctx.fillStyle = color
+  ctx.font = `500 ${BADGE_SIZE}px ${FONT_FAMILY}`
+  ctx.fillText(text, right - width / 2, top + BADGE_HEIGHT / 2)
+  ctx.restore()
 }
 
 export const drawNodeHighlightsLayer = (

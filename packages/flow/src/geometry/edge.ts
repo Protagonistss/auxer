@@ -1,5 +1,5 @@
 import { boundsOfPoints } from '../math/rect'
-import type { EdgeRouter, Point, Rect } from '../types'
+import type { Accent, EdgeRouter, Point, Rect } from '../types'
 import {
   bezierRouter,
   defaultEdgeRouters,
@@ -42,6 +42,8 @@ export interface EdgeGeometry {
   /** Shared convergence point for multi-source hyperedges. */
   junction?: Point
   groupId?: string
+  /** Semantic color override copied from the edge for the renderers. */
+  accent?: Accent
 }
 
 export interface ComputeEdgeOptions {
@@ -50,6 +52,7 @@ export interface ComputeEdgeOptions {
   groupId?: string
   label?: string
   labelLines?: readonly string[]
+  accent?: Accent
   /** Centered sibling offset (e.g. -0.5, +0.5) used to separate parallel or shared-port edges into distinct lanes. */
   laneOffset?: number
   cornerRadius?: number
@@ -103,5 +106,6 @@ export const computeEdgeGeometry = (
   if (options?.labelLines !== undefined) geometry.labelLines = options.labelLines
   if (options?.junction !== undefined) geometry.junction = { ...options.junction }
   if (options?.groupId !== undefined) geometry.groupId = options.groupId
+  if (options?.accent !== undefined) geometry.accent = options.accent
   return geometry
 }

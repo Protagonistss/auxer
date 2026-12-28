@@ -328,3 +328,54 @@ describe('createRandomFlow', () => {
     }
   })
 })
+
+describe('FlowStore appearance', () => {
+  it('keeps node appearance and edge accent as plain data, with history and a document round trip', () => {
+    const store = new FlowStore()
+    const appearance = { stroke: 'dashed', accent: 'warning', badge: '没有流转能到这里' } as const
+    const a = store.addNode({ type: 'step', position: { x: 0, y: 0 }, appearance })
+    const b = store.addNodeAt('step', { x: 300, y: 0 })
+    const edge = store.addEdge({
+      source: { node: a.id, port: 'out' },
+      target: { node: b.id, port: 'in' },
+      accent: 'danger'
+    })
+    store.clearHistory()
+
+    expect(store.getNode(a.id)?.appearance).toEqual(appearance)
+    expect(store.getEdge(edge.id)?.accent).toBe('danger')
+    // Renderers read the accent off the geometry, so it must travel with it.
+    expect(store.edgeGeometry(edge.id)?.accent).toBe('danger')
+
+    // A change is one undo step; setting the same appearance again is a no-op.
+    const changes: Change[] = []
+    const unsubscribe = store.subscribe((change) => changes.push(change))
+    store.updateNode(a.id, { appearance: { accent: 'primary' } })
+    store.updateNode(a.id, { appearance: { accent: 'primary' } })
+    unsubscribe()
+    expect(changes.filter((change) => change.type === 'nodes')).toHaveLength(1)
+    store.undo()
+    expect(store.getNode(a.id)?.appearance).toEqual(appearance)
+    store.redo()
+    expect(store.getNode(a.id)?.appearance).toEqual({ accent: 'primary' })
+    store.updateNode(a.id, { appearance: undefined })
+    expect(store.getNode(a.id)?.appearance).toBeUndefined()
+    store.updateEdge(edge.id, { accent: undefined })
+    expect(store.getEdge(edge.id)?.accent).toBeUndefined()
+
+    // Documents carry appearance as copies, in both directions.
+    const tagged = store.addNode({
+      type: 'step',
+      position: { x: 0, y: 300 },
+      appearance: { badge: 'x' }
+    })
+    const document = store.toDocument()
+    const copy = document.nodes.find((node) => node.id === tagged.id)
+    if (copy?.appearance) copy.appearance.badge = 'changed'
+    expect(store.getNode(tagged.id)?.appearance?.badge).toBe('x')
+    const restored = new FlowStore()
+    restored.load(document)
+    if (copy?.appearance) copy.appearance.badge = 'changed again'
+    expect(restored.getNode(tagged.id)?.appearance?.badge).toBe('changed')
+  })
+})

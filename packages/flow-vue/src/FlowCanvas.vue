@@ -16,7 +16,7 @@ import {
   type Size,
   type Viewport
 } from '@auxer/flow'
-import { CanvasRenderer, SvgRenderer, type CanvasTheme, type FlowRenderer } from '@auxer/flow'
+import { CanvasRenderer, SvgRenderer, type FlowRenderer, type ThemeOverrides } from '@auxer/flow'
 import {
   computed,
   nextTick,
@@ -90,8 +90,8 @@ const props = withDefaults(
     focusNeighborhood?: boolean
     /** Enable smart alignment snapping & guide lines while dragging nodes. */
     snap?: boolean
-    /** Optional theme overrides passed to the renderer. */
-    theme?: Partial<CanvasTheme>
+    /** Optional theme overrides passed to the renderer, down to a single color. */
+    theme?: ThemeOverrides
     /** Custom renderer backend factory (e.g. WebGL). Overrides `backend`. */
     createRenderer?: RendererFactory
   }>(),

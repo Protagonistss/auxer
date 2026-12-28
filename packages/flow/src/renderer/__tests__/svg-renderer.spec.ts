@@ -49,4 +49,63 @@ describe('SvgRenderer', () => {
     renderer.dispose()
     expect(svg.children).toHaveLength(0)
   })
+
+  it('draws node appearance and edge accents, with colors coming from the theme', () => {
+    const store = new FlowStore()
+    const a = store.addNode({
+      id: 'a',
+      type: 'step',
+      label: '草稿',
+      position: { x: 40, y: 40 },
+      appearance: { accent: 'primary' }
+    })
+    const b = store.addNode({
+      id: 'b',
+      type: 'step',
+      label: '废弃',
+      position: { x: 260, y: 40 },
+      appearance: { stroke: 'dashed', accent: 'warning', badge: '没有流转能到这里' }
+    })
+    const c = store.addNode({ id: 'c', type: 'step', label: '完成', position: { x: 40, y: 200 } })
+    store.addEdge({ source: { node: a.id, port: 'out' }, target: { node: c.id, port: 'in' } })
+    const invalid = store.addEdge({
+      source: { node: a.id, port: 'out' },
+      target: { node: b.id, port: 'in' },
+      accent: 'danger'
+    })
+
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    // One accent overridden, the others left at their defaults.
+    const renderer = new SvgRenderer(svg, {
+      nodeTypes: store.nodeTypes,
+      theme: { accent: { danger: '#ff0000' } }
+    })
+    renderer.render(
+      buildFrame(store, {
+        size: { width: 800, height: 600 },
+        dpr: 1,
+        overlay: { connecting: null, marquee: null }
+      })
+    )
+
+    // The shape is the first child of a node group.
+    const shapeOf = (id: string) => svg.querySelector(`[data-node-id="${id}"] > :first-child`)
+    expect(shapeOf(a.id)?.getAttribute('stroke')).toBe('#18a058')
+    expect(shapeOf(b.id)?.getAttribute('stroke')).toBe('#f0a020')
+    // Dashes are divided by the zoom so they stay constant on screen; zoom is 1 here.
+    expect(shapeOf(b.id)?.getAttribute('stroke-dasharray')).toBe('4 3')
+    expect(shapeOf(c.id)?.getAttribute('stroke')).not.toBe('#18a058')
+    expect(shapeOf(c.id)?.getAttribute('stroke-dasharray')).toBeNull()
+    expect(
+      svg.querySelector(`[data-node-id="${b.id}"] [data-part="badge"] text`)?.textContent
+    ).toBe('没有流转能到这里')
+    expect(
+      svg.querySelector(`[data-node-id="${a.id}"] [data-part="badge"]`)?.getAttribute('visibility')
+    ).toBe('hidden')
+
+    // The edge group holds the background-colored casing first, the visible path second.
+    const pathOf = (edgeId: string) =>
+      [...svg.querySelectorAll(`[data-edge-id="${edgeId}"] path`)][1]?.getAttribute('stroke')
+    expect(pathOf(invalid.id)).toBe('#ff0000')
+  })
 })

@@ -10,7 +10,7 @@ import {
 } from './layers/nodes'
 import { drawOverlayLayer } from './layers/overlay'
 import { DETAIL_ZOOM, edgeVisualStyle, FOCUS_DIM_ALPHA } from './lod'
-import { defaultTheme, type CanvasTheme } from './theme'
+import { resolveTheme, type CanvasTheme, type ThemeOverrides } from './theme'
 
 /** Backend-agnostic renderer contract. Canvas 2D is built in; SVG or WebGL backends implement the same interface. */
 export interface FlowRenderer {
@@ -20,7 +20,7 @@ export interface FlowRenderer {
 }
 
 export interface CanvasRendererOptions {
-  theme?: Partial<CanvasTheme>
+  theme?: ThemeOverrides
   /** Node definitions, needed for the shape and ports of each node type. */
   nodeTypes: NodeTypeRegistry
 }
@@ -54,11 +54,7 @@ export class CanvasRenderer implements FlowRenderer {
     if (!ctx) throw new Error('CanvasRenderer: 2D context is not available')
     this.canvas = canvas
     this.#ctx = ctx
-    this.#theme = {
-      ...defaultTheme,
-      ...theme,
-      nodeFillByType: { ...defaultTheme.nodeFillByType, ...theme?.nodeFillByType }
-    }
+    this.#theme = resolveTheme(theme)
     this.#nodeTypes = nodeTypes
   }
 
@@ -175,7 +171,8 @@ export class CanvasRenderer implements FlowRenderer {
       screenLineWidth: width,
       alpha,
       casing: false,
-      theme: this.#theme
+      theme: this.#theme,
+      honorAccent: true
     })
     drawNodesLayer(ctx, frame.nodes, zoom, excludeNodes, this.#nodeTypes, this.#theme, this.#groups)
   }

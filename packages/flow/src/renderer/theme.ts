@@ -1,3 +1,5 @@
+import type { Accent } from '../core'
+
 export interface CanvasTheme {
   background: string
   grid: string
@@ -6,6 +8,8 @@ export interface CanvasTheme {
   nodeFillByType: Readonly<Record<string, string>>
   nodeStroke: string
   nodeHover: string
+  /** Colors of the semantic accents a node border or an edge may carry. */
+  accent: Readonly<Record<Accent, string>>
   label: string
   edge: string
   edgeActive: string
@@ -34,6 +38,11 @@ export const defaultTheme: CanvasTheme = {
   },
   nodeStroke: 'rgb(0 0 0 / 18%)',
   nodeHover: 'rgb(0 0 0 / 45%)',
+  accent: {
+    primary: '#18a058',
+    warning: '#f0a020',
+    danger: '#d03050'
+  },
   label: 'rgb(0 0 0 / 82%)',
   edge: 'rgb(128 128 128 / 55%)',
   edgeActive: '#18a058',
@@ -50,3 +59,16 @@ export const defaultTheme: CanvasTheme = {
   marquee: 'rgb(24 160 88 / 80%)',
   marqueeFill: 'rgb(24 160 88 / 8%)'
 }
+
+/** What hosts pass in: anything may be left out, down to a single accent color. */
+export type ThemeOverrides = Partial<Omit<CanvasTheme, 'accent'>> & {
+  accent?: Partial<Record<Accent, string>>
+}
+
+/** Fills the gaps with the defaults, so both renderers always work from a complete theme. */
+export const resolveTheme = (overrides?: ThemeOverrides): CanvasTheme => ({
+  ...defaultTheme,
+  ...overrides,
+  nodeFillByType: { ...defaultTheme.nodeFillByType, ...overrides?.nodeFillByType },
+  accent: { ...defaultTheme.accent, ...overrides?.accent }
+})

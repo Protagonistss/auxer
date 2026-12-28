@@ -13,6 +13,8 @@ import {
 } from '../../core'
 import { niceStep } from '../grid'
 import {
+  BADGE_HEIGHT,
+  BADGE_SIZE,
   DETAIL_ZOOM,
   EDGE_DETAIL_SIZE,
   EDGE_LABEL_SIZE,
@@ -21,17 +23,18 @@ import {
   MIN_LABEL_PIXELS,
   NODE_LABEL_SIZE,
   SIMPLE_SHAPE_ZOOM,
-  edgeVisualStyle
+  edgeVisualStyle,
+  estimateBadgeWidth
 } from '../lod'
 import type { FlowRenderer } from '../renderer'
-import { defaultTheme, type CanvasTheme } from '../theme'
+import { resolveTheme, type CanvasTheme, type ThemeOverrides } from '../theme'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 let nextInstanceId = 0
 
 export interface SvgRendererOptions {
-  theme?: Partial<CanvasTheme>
+  theme?: ThemeOverrides
   nodeTypes: NodeTypeRegistry
 }
 
@@ -118,6 +121,7 @@ interface PooledNode {
   shape: SVGElement
   shapeKind: NodeShape
   label: SVGTextElement
+  badge: SVGGElement
   ports: SVGGElement
   handles: SVGGElement
 }
@@ -157,11 +161,7 @@ export class SvgRenderer implements FlowRenderer {
 
   constructor(svg: SVGSVGElement, { theme, nodeTypes }: SvgRendererOptions) {
     this.svg = svg
-    this.#theme = {
-      ...defaultTheme,
-      ...theme,
-      nodeFillByType: { ...defaultTheme.nodeFillByType, ...theme?.nodeFillByType }
-    }
+    this.#theme = resolveTheme(theme)
     this.#nodeTypes = nodeTypes
     this.#uid = `auxer-svg-${++nextInstanceId}`
 
@@ -290,7 +290,11 @@ export class SvgRenderer implements FlowRenderer {
       const d = buildSvgEdgePath(edge, roundCorners)
       const strokeWidth = (isActive ? 2.2 : baseWidth) / zoom
       const opacity = hasFocus && !isFocused ? 0.22 : isActive ? 1 : baseAlpha
-      const color = isActive ? this.#theme.edgeActive : this.#theme.edge
+      const color = isActive
+        ? this.#theme.edgeActive
+        : edge.accent
+          ? this.#theme.accent[edge.accent]
+          : this.#theme.edge
 
       setAttrs(pooled.group, { opacity })
       if (isActive) {
@@ -431,9 +435,25 @@ export class SvgRenderer implements FlowRenderer {
         })
         const ports = el('g', { 'data-part': 'ports' })
         const handles = el('g', { 'data-part': 'handles' })
-        group.append(shape, label, ports, handles)
+        const badge = el('g', { 'data-part': 'badge' })
+        badge.append(
+          el('rect', {
+            height: BADGE_HEIGHT,
+            rx: BADGE_HEIGHT / 2,
+            fill: this.#theme.edgeLabelFill,
+            'stroke-width': 1
+          }),
+          el('text', {
+            'font-size': BADGE_SIZE,
+            'font-weight': 500,
+            'font-family': FONT_FAMILY,
+            'text-anchor': 'middle',
+            'dominant-baseline': 'central'
+          })
+        )
+        group.append(shape, label, badge, ports, handles)
         this.#nodesLayer.append(group)
-        pooled = { group, shape, shapeKind, label, ports, handles }
+        pooled = { group, shape, shapeKind, label, badge, ports, handles }
         this.#nodePool.set(node.id, pooled)
       } else if (pooled.shapeKind !== shapeKind) {
         const replacement = buildNodeShape(node, shapeKind)
@@ -449,6 +469,7 @@ export class SvgRenderer implements FlowRenderer {
       })
 
       this.#updateNodeShape(pooled.shape, node, shapeKind, isSelected, isHovered, zoom)
+      this.#updateBadge(pooled.badge, node, showLabels, zoom)
 
       if (showLabels) {
         setAttrs(pooled.label, {
@@ -523,12 +544,16 @@ export class SvgRenderer implements FlowRenderer {
     zoom: number
   ): void {
     const fill = this.#theme.nodeFillByType[node.type] ?? this.#theme.nodeFill
+    const accent = node.appearance?.accent
     const stroke = isSelected
       ? this.#theme.selection
       : isHovered
         ? this.#theme.nodeHover
-        : this.#theme.nodeStroke
+        : accent
+          ? this.#theme.accent[accent]
+          : this.#theme.nodeStroke
     const strokeWidth = (isSelected ? 2 : isHovered ? 1.5 : 1) / zoom
+    const dashed = node.appearance?.stroke === 'dashed'
 
     if (kind === 'diamond') {
       const { width, height } = node
@@ -560,6 +585,33 @@ export class SvgRenderer implements FlowRenderer {
         'stroke-width': strokeWidth
       })
     }
+    // Dashes live in node-local units too, so like the stroke width they are divided to stay constant on screen.
+    if (dashed) shape.setAttribute('stroke-dasharray', `${4 / zoom} ${3 / zoom}`)
+    else shape.removeAttribute('stroke-dasharray')
+  }
+
+  /** A short annotation straddling the node's top-right corner, bordered and lettered in its accent. */
+  #updateBadge(badge: SVGGElement, node: FlowNode, show: boolean, zoom: number): void {
+    const text = node.appearance?.badge
+    if (!text || !show) {
+      badge.setAttribute('visibility', 'hidden')
+      return
+    }
+    const width = estimateBadgeWidth(text)
+    const color = node.appearance?.accent
+      ? this.#theme.accent[node.appearance.accent]
+      : this.#theme.label
+    const [rect, label] = badge.children
+    setAttrs(badge, { visibility: 'visible' })
+    setAttrs(rect, {
+      x: node.width - width,
+      y: -BADGE_HEIGHT / 2,
+      width,
+      stroke: color,
+      'stroke-width': 1 / zoom
+    })
+    setAttrs(label, { x: node.width - width / 2, y: 0, fill: color })
+    if (label.textContent !== text) label.textContent = text
   }
 
   #renderOverlay(frame: FlowFrame): void {

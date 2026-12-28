@@ -64,4 +64,4 @@ export type {
   Viewport
 } from '@auxer/flow'
 
-export type { CanvasTheme, FlowRenderer, SvgRendererOptions } from '@auxer/flow'
+export type { CanvasTheme, FlowRenderer, SvgRendererOptions, ThemeOverrides } from '@auxer/flow'

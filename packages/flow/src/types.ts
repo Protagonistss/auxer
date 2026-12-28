@@ -39,6 +39,22 @@ export interface PortDefinition {
 
 export type NodeShape = 'rect' | 'rounded' | 'pill' | 'diamond' | 'circle'
 
+/** Semantic accent a host gives a node or an edge; the theme maps it to a color. */
+export type Accent = 'primary' | 'warning' | 'danger'
+
+/**
+ * The closed set of visual cues a node may carry, e.g. to mark a derived state such as "initial" or
+ * "unreachable". It is semantics, not skin: colors live in the theme, and both renderers honor it.
+ */
+export interface NodeAppearance {
+  /** Border style. Defaults to `'solid'`. */
+  stroke?: 'solid' | 'dashed'
+  /** Border color by accent. Defaults to the theme's plain node stroke. */
+  accent?: Accent
+  /** Short text drawn on the node's top-right corner, e.g. a derived annotation. */
+  badge?: string
+}
+
 export interface NodeTypeDefinition {
   type: string
   label: string
@@ -64,6 +80,7 @@ export interface FlowNode {
   selectable?: boolean
   /** When `false`, the node cannot be resized via corner/edge handles. Defaults to `true`. */
   resizable?: boolean
+  appearance?: NodeAppearance
 }
 
 export interface EdgeEndpoint {
@@ -93,6 +110,8 @@ export interface FlowEdge {
   groupId?: string
   /** Corner radius in world units for polyline/orthogonal/bus edges. Defaults to `10`. */
   cornerRadius?: number
+  /** Semantic color override, e.g. `'danger'` for a transition that fails validation. */
+  accent?: Accent
   /** Domain-specific payload kept alongside the edge. */
   data?: Record<string, unknown>
 }

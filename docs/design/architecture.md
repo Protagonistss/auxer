@@ -40,11 +40,13 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 ### 3. 外观：语义与皮肤分离
 
-- 节点携带 `type`（语义）和 `data`（领域负载）。`NodeTypeDefinition` 只提供**封闭的**几个视觉属性：`shape`、`stroke: solid | dashed`、`accent`、`badge`。
+- 节点携带 `type`（语义）和 `data`（领域负载）；`NodeTypeDefinition` 只有几何：`shape`、尺寸、端口。
+- 派生的视觉线索是节点与边自己的属性，且是**封闭集**：`FlowNode.appearance { stroke: solid | dashed, accent?, badge? }`、`FlowEdge.accent?`。"初始"、"不可达"、"动作未填"这类状态是宿主算出来贴到节点上的，不是新的节点类型。
+- `accent` 是语义 token（`primary | warning | danger`），由 `CanvasTheme.accent` 映射成颜色。文档只携带语义，不携带调色板。
 - 两个渲染器必须渲染同一组语义（Canvas / SVG 平价）。不提供任意自绘，否则平价和标准都保不住。
 - 颜色、字号全部走 token：画布部分是 `CanvasTheme`，HTML 部分是 CSS 变量，目前只有 `--flow-accent`。绑定层不内置任何 UI 库样式。
 
-状态：`shape`、`CanvasTheme`、`--flow-accent` 已有；`stroke` / `accent` / `badge` 是**目标**。
+状态：已有。`appearance` / `accent` 进 store、历史与文档；Canvas 与 SVG 双后端实现；SVG 有结构测试。双后端平价的自动化对比（契约测试）是**目标**。
 
 ### 4. 事件：绑定无关、命名固定
 

@@ -94,12 +94,14 @@ export { buildFrame, type FlowFrame, type FrameStats, type FrameView } from './f
 export { createId } from './id'
 
 export type {
+  Accent,
   BuiltInEdgeRouter,
   EdgeEndpoint,
   EdgeRouter,
   FlowDocument,
   FlowEdge,
   FlowNode,
+  NodeAppearance,
   NodeShape,
   NodeTypeDefinition,
   Point,
