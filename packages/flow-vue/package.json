@@ -1,0 +1,35 @@
+{
+  "name": "@auxer/flow-vue",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vue bindings for @auxer/flow: canvas, composables and an editor shell",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "vue-tsc -p tsconfig.json && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.2",
+    "@auxer/flow": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "naive-ui": "catalog:",
+    "sass-embedded": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plugin-dts": "catalog:",
+    "vue": "catalog:",
+    "vue-tsc": "catalog:"
+  },
+  "peerDependencies": {
+    "naive-ui": "catalog:",
+    "vue": "catalog:"
+  }
+}

@@ -6,20 +6,18 @@ Vue 3 bindings. It views and edits diagrams with tens of thousands of nodes smoo
 
 ## Workspace
 
-| Package                                  | Description                                                                                                                      |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| [`@auxer/core`](./packages/core)         | Headless engine: store with transactional history, O(1) `SpatialHashGrid`, `EdgeRouterRegistry`, snapping, resizing & clipboard. |
-| [`@auxer/layout`](./packages/layout)     | Pure, Worker-ready auto-layout engines: layered DAG / state-machine layout with cycle lanes, junction merging & label avoidance. |
-| [`@auxer/renderer`](./packages/renderer) | `FlowRenderer` contract with layered offscreen-cached `CanvasRenderer` and accessible vector `SvgRenderer`.                      |
-| [`@auxer/vue`](./packages/vue)           | Vue 3 bindings: `FlowEditor`, `FlowCanvas` (Canvas/SVG + inline editing), `FlowMinimap`, `FlowToolbar`, `FlowHud`, composables.  |
-| [`@auxer/shared`](./packages/shared)     | Type guards and small helpers, published to npm.                                                                                 |
-| `@auxer/parser`                          | Import and export. Placeholder.                                                                                                  |
-| [`examples`](./examples)                 | Interactive playground and headless Chrome benchmark suite.                                                                      |
-| [`docs`](./docs)                         | Documentation site (VitePress).                                                                                                  |
+| Package                                  | Description                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@auxer/flow`](./packages/flow)         | Headless engine: store with transactional history, O(1) `SpatialHashGrid`, `EdgeRouterRegistry`, snapping, resizing & clipboard; Worker-ready auto-layout (layered DAG / state-machine); `FlowRenderer` contract with offscreen-cached `CanvasRenderer` and accessible vector `SvgRenderer`. |
+| [`@auxer/flow-vue`](./packages/flow-vue) | Vue 3 bindings: `FlowEditor`, `FlowCanvas` (Canvas/SVG + inline editing), `FlowMinimap`, `FlowToolbar`, `FlowHud`, composables.                                                                                                                                                              |
+| [`examples`](./examples)                 | Interactive playground and headless Chrome benchmark suite.                                                                                                                                                                                                                                  |
+| [`docs`](./docs)                         | Documentation site (VitePress).                                                                                                                                                                                                                                                              |
 
-`@auxer/core`, `layout`, `renderer`, `vue` and `parser` are private and resolve to their TypeScript
-source, so the playground and tests use them without a build step. Only `@auxer/shared` is built
-before publishing.
+Auxer is framework-agnostic: the engine has no UI framework dependency, and `@auxer/flow-vue` is
+the only package that binds one. Both `@auxer/*` packages are private and resolve to their
+TypeScript source, so the playground and tests use them without a build step. New domains get a
+sibling package (`@auxer/<domain>`, plus `<domain>-<framework>` bindings); shared code is only
+extracted once two domains actually duplicate it.
 
 ## Getting started
 
@@ -56,7 +54,9 @@ frame limit and see the real cost of a frame.
 - **Package manager**: pnpm 12 workspaces, shared versions live in the `catalog` of
   `pnpm-workspace.yaml`.
 - **TypeScript**: 6.x on top of `@ithinku/tsconfig`; each package extends the root `tsconfig.json`.
-  The core and layout packages compile against `lib: ES2023` with no DOM or Node APIs.
+  `@auxer/flow` is checked twice: the whole package with DOM types for the Canvas renderer, and
+  everything outside `src/renderer` against `lib: ES2023 + WebWorker` only (`tsconfig.headless.json`),
+  so the engine core keeps running in Web Workers and Node.
 - **Build**: Vite 8 (library mode) and `vite-plugin-dts`.
 - **Lint / format**: oxlint and oxfmt, configured in `oxlint.config.ts` and `oxfmt.config.ts`.
 - **Tests**: Vitest in happy-dom, with `@vue/test-utils` for components. Tests live next to the code

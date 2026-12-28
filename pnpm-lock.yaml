@@ -290,15 +290,12 @@ importers:
 
   examples:
     dependencies:
-      '@auxer/core':
+      '@auxer/flow':
         specifier: workspace:*
-        version: link:../packages/core
-      '@auxer/layout':
+        version: link:../packages/flow
+      '@auxer/flow-vue':
         specifier: workspace:*
-        version: link:../packages/layout
-      '@auxer/vue':
-        specifier: workspace:*
-        version: link:../packages/vue
+        version: link:../packages/flow-vue
       naive-ui:
         specifier: 'catalog:'
         version: 2.45.3(vue@3.5.48(typescript@6.0.3))
@@ -331,7 +328,7 @@ importers:
         specifier: 'catalog:'
         version: 3.4.5(typescript@6.0.3)
 
-  packages/core:
+  packages/flow:
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -346,82 +343,14 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@vue/language-core@3.4.5)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))
 
-  packages/layout:
-    dependencies:
-      '@auxer/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.5
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)
-      vite-plugin-dts:
-        specifier: 'catalog:'
-        version: 5.1.2(@vue/language-core@3.4.5)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))
-
-  packages/parser:
-    devDependencies:
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vue-tsc:
-        specifier: 'catalog:'
-        version: 3.4.5(typescript@6.0.3)
-
-  packages/renderer:
-    dependencies:
-      '@auxer/core':
-        specifier: workspace:*
-        version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.5
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)
-      vite-plugin-dts:
-        specifier: 'catalog:'
-        version: 5.1.2(@vue/language-core@3.4.5)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))
-
-  packages/shared:
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.19.5
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0)
-      vite-plugin-dts:
-        specifier: 'catalog:'
-        version: 5.1.2(@vue/language-core@3.4.5)(rolldown@1.6.0)(rollup@4.71.1)(supports-color@8.1.1)(typescript@6.0.3)(vite@8.4.6(@types/node@24.19.5)(sass-embedded@1.109.0)(sass@1.109.0))
-      vue-tsc:
-        specifier: 'catalog:'
-        version: 3.4.5(typescript@6.0.3)
-
-  packages/vue:
+  packages/flow-vue:
     dependencies:
       '@atlaskit/pragmatic-drag-and-drop':
         specifier: ^4.0.2
         version: 4.0.2
-      '@auxer/core':
+      '@auxer/flow':
         specifier: workspace:*
-        version: link:../core
-      '@auxer/renderer':
-        specifier: workspace:*
-        version: link:../renderer
+        version: link:../flow
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

@@ -7,7 +7,7 @@ import {
   type FlowStore,
   type PointerInfo,
   type Size
-} from '@auxer/core'
+} from '@auxer/flow'
 
 export interface PhaseResult {
   frames: number

@@ -2,7 +2,7 @@
   "name": "auxer",
   "version": "0.0.0",
   "private": true,
-  "description": "A form designer for Vue",
+  "description": "Framework-agnostic building blocks for the web, currently a headless flow-chart engine",
   "keywords": [],
   "homepage": "https://github.com/Protagonistss/auxer#readme",
   "bugs": {

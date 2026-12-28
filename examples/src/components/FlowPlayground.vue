@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { FlowStore, type EdgeRouter } from '@auxer/core'
+import { FlowStore, type EdgeRouter } from '@auxer/flow'
+import { layoutStore } from '@auxer/flow'
+import { FlowEditor, type RenderBackend } from '@auxer/flow-vue'
 import {
   createRandomFlow,
   createWorkflowSample,
   type RandomFlowTopology
-} from '@auxer/core/testing'
-import { layoutStore } from '@auxer/layout'
-import { FlowEditor, type RenderBackend } from '@auxer/vue'
+} from '@auxer/flow/testing'
 import { NButton, NSelect, NSwitch } from 'naive-ui'
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 

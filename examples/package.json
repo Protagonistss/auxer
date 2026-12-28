@@ -12,9 +12,8 @@
     "bench": "node bench/run.mjs"
   },
   "dependencies": {
-    "@auxer/core": "workspace:*",
-    "@auxer/layout": "workspace:*",
-    "@auxer/vue": "workspace:*",
+    "@auxer/flow": "workspace:*",
+    "@auxer/flow-vue": "workspace:*",
     "naive-ui": "catalog:",
     "vue": "catalog:"
   },

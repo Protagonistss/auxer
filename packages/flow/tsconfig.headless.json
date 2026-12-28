@@ -1,0 +1,11 @@
+// Everything except the renderers must stay free of the DOM so the engine keeps running in Web
+// Workers and Node. `src/index.ts` is left out only because it re-exports the renderers.
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/index.ts", "src/renderer"]
+}
