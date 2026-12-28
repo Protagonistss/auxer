@@ -14,6 +14,7 @@ interface SetupOptions {
   interaction?: InteractionMode
   viewport?: ViewportMode
   inlineEdit?: boolean
+  ariaLabel?: string
 }
 
 /** happy-dom lays nothing out, so the canvas pretends to be 800x600 and pointer capture is a no-op. */
@@ -58,6 +59,9 @@ function setup(options: SetupOptions = {}) {
     b
   }
 }
+
+/** The canvas paints on the next animation frame; roles and attributes are set while painting. */
+const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 const wheel = (surface: DOMWrapper<Element>, deltaY: number) => {
   const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY })
@@ -190,5 +194,21 @@ describe('FlowCanvas interaction', () => {
     expect(canvas.emitted('selectChange')).toBeUndefined()
     expect(canvas.emitted('hoverChange')).toBeUndefined()
     expect(document.activeElement).not.toBe(surface.element)
+  })
+
+  it("'none': the picture is announced as one image, with a summary unless the host provides one", async () => {
+    const summary = setup({ interaction: 'none' })
+    await painted()
+    const svg = summary.wrapper.find('svg')
+    expect(svg.attributes('role')).toBe('img')
+    expect(svg.attributes('aria-label')).toBe('Flow chart: 2 nodes, 0 edges')
+
+    const custom = setup({ interaction: 'none', ariaLabel: '订单状态机' })
+    await painted()
+    expect(custom.wrapper.find('svg').attributes('aria-label')).toBe('订单状态机')
+
+    const interactive = setup({ interaction: 'select' })
+    await painted()
+    expect(interactive.wrapper.find('svg').attributes('role')).toBe('group')
   })
 })

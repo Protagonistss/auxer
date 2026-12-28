@@ -56,11 +56,12 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 ### 5. 无障碍：SVG 后端就是无障碍路径
 
-- 阅读：`role="img"` + 摘要 aria-label。
-- 可交互：`role="group"`，节点 `role="button"` 具名；编辑态 roving tabindex、方向键在节点间移动、Enter 打开、Esc 收起。
+- 阅读：`role="img"` + 摘要 aria-label，节点不具名。
+- 可交互：`role="group"`，节点 `role="button"` 具名。
+- 键盘：整张画布只有一个 Tab 停靠点；方向键在节点间按最近邻移动选中（多选不动），落到视野外时自动平移到可见；Enter 等同双击；Esc 清除。节点不是 DOM，所以 roving focus 以选中态实现，Canvas 与 SVG 两个后端行为一致。
 - HTML 部分的按钮、分组、分隔线用原生元素和 ARIA 角色，不依赖组件库的无障碍实现。
 
-状态：SVG 后端已有 `role` / `aria-label` / `data-node-id`；阅读态摘要与键盘导航是**目标**。
+状态：已有。`interaction='none'` 时 SVG 后端为 `role="img"` + 摘要（`ariaLabel` 可覆盖），其余为 `role="group"`；键盘导航在内核 `FlowController`，有测试。
 
 ## 质量保障
 
@@ -93,6 +94,6 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 - [x] **M0 卫生**：绑定层只 peer `vue`；`pnpm boundaries`；本文。
 - [x] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
-- [ ] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
+- [x] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
 - [ ] **M3 状态机适配**：`createStateMachineDocument(spec)`，用真实产品的规格做验证。
 - [ ] **M4 发布**：API 快照与布局快照进 CI；`@auxer/flow` 与 `@auxer/flow-vue` 首发。

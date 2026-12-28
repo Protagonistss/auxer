@@ -1,5 +1,5 @@
 import { rectFromPoints } from '../math/rect'
-import { screenToWorld } from '../math/viewport'
+import { screenToWorld, visibleWorldRect } from '../math/viewport'
 import type { FlowStore, Hover } from '../store'
 import type { EdgeEndpoint, FlowEdge, FlowNode, Point, Rect, Size, Viewport } from '../types'
 import { FlowClipboard } from './clipboard'
@@ -121,6 +121,55 @@ const MAX_SNAP_SELECTION = 32
 const EMPTY_DRAG_IDS: ReadonlySet<string> = new Set()
 const EMPTY_GUIDES: readonly AlignmentGuide[] = []
 
+const ARROWS: Readonly<Record<string, Point>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 }
+}
+
+const centerOf = (node: FlowNode): Point => ({
+  x: node.position.x + node.width / 2,
+  y: node.position.y + node.height / 2
+})
+
+/** The selectable node closest to `from` in `direction`: straight ahead wins over far to the side. */
+const nearestNode = (store: FlowStore, from: FlowNode, direction: Point): FlowNode | null => {
+  const origin = centerOf(from)
+  let best: FlowNode | null = null
+  let bestScore = Infinity
+  for (const node of store.nodes.values()) {
+    if (node.id === from.id || node.selectable === false) continue
+    const center = centerOf(node)
+    const along = (center.x - origin.x) * direction.x + (center.y - origin.y) * direction.y
+    if (along <= 0) continue
+    const aside =
+      Math.abs((center.x - origin.x) * direction.y) + Math.abs((center.y - origin.y) * direction.x)
+    const score = along + aside * 3
+    if (score < bestScore) {
+      bestScore = score
+      best = node
+    }
+  }
+  return best
+}
+
+/** Where keyboard navigation starts without a selection: the top-left-most node, like reading order. */
+const leadingNode = (store: FlowStore): FlowNode | null => {
+  let best: FlowNode | null = null
+  let bestScore = Infinity
+  for (const node of store.nodes.values()) {
+    if (node.selectable === false) continue
+    const center = centerOf(node)
+    const score = center.x + center.y
+    if (score < bestScore) {
+      bestScore = score
+      best = node
+    }
+  }
+  return best
+}
+
 /**
  * Turns pointer, wheel and keyboard input into store mutations. It holds no DOM references and
  * no state of its own beyond the gesture in progress.
@@ -229,6 +278,58 @@ export class FlowController {
     this.pan = pan
     this.#refreshCursor()
     this.#changed()
+  }
+
+  /** Arrow keys walk the selection to the nearest node in that direction, the keyboard's roving focus. */
+  #moveSelection(direction: Point): boolean {
+    const store = this.store
+    // A multi-selection has no single place to start from, so it is left alone.
+    if (store.selection.size > 1) return false
+    const [only] = store.selection
+    const anchor = store.selection.size === 1 ? store.getNode(only) : undefined
+    const next = anchor ? nearestNode(store, anchor, direction) : leadingNode(store)
+    if (!next) return false
+    store.setSelection([next.id])
+    this.#ensureVisible(next)
+    return true
+  }
+
+  /** Enter asks the host to edit the single selected node or edge, exactly like a double-click. */
+  #requestEdit(): boolean {
+    if (this.readonly || !this.#host.onEditRequest || this.store.selection.size !== 1) return false
+    const [id] = this.store.selection
+    const target: EditTarget | null = this.store.getNode(id)
+      ? { kind: 'node', id }
+      : this.store.getEdge(id)
+        ? { kind: 'edge', id }
+        : null
+    if (!target) return false
+    this.#host.onEditRequest(target)
+    return true
+  }
+
+  /** Pans just enough to bring a node into view, so keyboard selection never lands off-screen. */
+  #ensureVisible(node: FlowNode): void {
+    const size = this.#host.getSize()
+    const viewport = this.store.viewport
+    if (size.width === 0 || size.height === 0) return
+    const view = visibleWorldRect(viewport, size)
+    const margin = 24 / viewport.zoom
+    const { x, y } = node.position
+    const { width, height } = node
+    let dx = 0
+    let dy = 0
+    if (x < view.x + margin) dx = view.x + margin - x
+    else if (x + width > view.x + view.width - margin) dx = view.x + view.width - margin - width - x
+    if (y < view.y + margin) dy = view.y + margin - y
+    else if (y + height > view.y + view.height - margin)
+      dy = view.y + view.height - margin - height - y
+    if (dx === 0 && dy === 0) return
+    this.store.setViewport({
+      ...viewport,
+      x: viewport.x + dx * viewport.zoom,
+      y: viewport.y + dy * viewport.zoom
+    })
   }
 
   setSnap(snap: boolean): void {
@@ -464,6 +565,11 @@ export class FlowController {
       if (this.mode === 'idle') this.store.clearSelection()
       else this.cancelGesture()
       return true
+    }
+    const arrow = ARROWS[event.key]
+    if (!primary && arrow) return this.#moveSelection(arrow)
+    if (!primary && (event.key === 'Enter' || event.code === 'NumpadEnter')) {
+      return this.#requestEdit()
     }
     if (primary && event.code === 'KeyA') {
       this.store.selectAll()

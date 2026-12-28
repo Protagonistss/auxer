@@ -86,6 +86,8 @@ const props = withDefaults(
     viewport?: ViewportMode
     /** Open the built-in inline label editor on double-click. Defaults to `true`; turn it off to answer `editRequest` with your own editor. */
     inlineEdit?: boolean
+    /** What assistive technology announces when `interaction` is `'none'`. Defaults to a node and edge count. */
+    ariaLabel?: string
     /** Dim unrelated nodes/edges and highlight incident neighborhood on hover or selection. */
     focusNeighborhood?: boolean
     /** Enable smart alignment snapping & guide lines while dragging nodes. */
@@ -219,7 +221,11 @@ const render = () => {
     overlay: controller?.overlay ?? IDLE_OVERLAY,
     draggingIds: controller?.draggingIds,
     focusNeighborhood: props.focusNeighborhood,
-    showResizeHandles: editable.value
+    showResizeHandles: editable.value,
+    interactive: props.interaction !== 'none',
+    ariaLabel:
+      props.ariaLabel ??
+      `Flow chart: ${props.store.nodes.size} nodes, ${props.store.edges.size} edges`
   })
   renderer.render(frame)
   framesDrawn++

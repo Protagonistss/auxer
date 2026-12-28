@@ -84,6 +84,17 @@ document never hard-codes a palette. The Canvas and the SVG backend draw the sam
 border, a dashed border, a badge on the top-right corner, an accented edge. Theme overrides go down
 to a single color: `:theme="{ accent: { danger: '#c92a2a' } }"`.
 
+## Accessibility
+
+Use `backend="svg"` wherever assistive technology matters; it is the accessible path.
+
+- With `interaction="none"` the SVG is one `role="img"`, announced by `ariaLabel` (or a node and
+  edge count by default). Nodes carry no roles.
+- Otherwise the SVG is a `role="group"` and every node a named `role="button"`.
+- The canvas is a single tab stop. Arrow keys walk the selection to the nearest node in that
+  direction and pan it into view when it lands off-screen; Enter is a double-click on the selected
+  node or edge; Escape clears. Multi-selections are left alone.
+
 ## Binding another framework
 
 The engine is framework agnostic: subscribe to the store, convert your framework's events into the

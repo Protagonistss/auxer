@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { FlowController, type KeyInfo, type PointerInfo } from '../interaction/controller'
-import { screenToWorld } from '../math/viewport'
+import { screenToWorld, worldToScreen } from '../math/viewport'
 import { FlowStore } from '../store'
 
 const pointer = (x: number, y: number, overrides: Partial<PointerInfo> = {}): PointerInfo => ({
@@ -274,6 +274,67 @@ describe('FlowController', () => {
     controller.pointerUp()
 
     expect(onConnect).toHaveBeenCalledExactlyOnceWith([...store.edges.values()][0])
+  })
+
+  it('walks the selection with the arrow keys and brings the node into view', () => {
+    const { store, controller, a, b } = setup()
+    // Directly below A, while B is below and to the right.
+    const c = store.addNodeAt('step', { x: 180, y: 332 })
+
+    // Without a selection, navigation starts at the top-left-most node.
+    expect(controller.keyDown(key('ArrowDown'))).toBe(true)
+    expect([...store.selection]).toEqual([a.id])
+    // Straight down wins over down-and-to-the-right.
+    controller.keyDown(key('ArrowDown'))
+    expect([...store.selection]).toEqual([c.id])
+    controller.keyDown(key('ArrowRight'))
+    expect([...store.selection]).toEqual([b.id])
+    controller.keyDown(key('ArrowLeft'))
+    expect([...store.selection]).toEqual([c.id])
+    controller.keyDown(key('ArrowUp'))
+    expect([...store.selection]).toEqual([a.id])
+    // Nothing above A: the key is left to the browser and the selection stays.
+    expect(controller.keyDown(key('ArrowUp'))).toBe(false)
+    expect([...store.selection]).toEqual([a.id])
+    // A multi-selection has no single place to start from and is left alone.
+    store.setSelection([a.id, c.id])
+    expect(controller.keyDown(key('ArrowRight'))).toBe(false)
+    expect(store.selection.size).toBe(2)
+
+    // Landing on something off-screen pans just enough to show it.
+    store.setViewport({ x: -2000, y: 0, zoom: 1 })
+    store.setSelection([a.id])
+    controller.keyDown(key('ArrowRight'))
+    expect([...store.selection]).toEqual([b.id])
+    expect(worldToScreen(store.viewport, b.position).x).toBeCloseTo(24)
+  })
+
+  it('Enter asks the host to edit the single selected item, but never while readonly', () => {
+    const store = new FlowStore()
+    const a = store.addNodeAt('step', { x: 180, y: 132 })
+    const b = store.addNodeAt('step', { x: 480, y: 332 })
+    const edge = store.connect({ node: a.id, port: 'out' }, { node: b.id, port: 'in' })
+    if (!edge) throw new Error('edge was not created')
+    const onEditRequest = vi.fn()
+    const controller = new FlowController({
+      store,
+      getSize: () => ({ width: 800, height: 600 }),
+      requestRender: vi.fn(),
+      onEditRequest
+    })
+
+    expect(controller.keyDown(key('Enter'))).toBe(false)
+    store.setSelection([a.id])
+    expect(controller.keyDown(key('Enter'))).toBe(true)
+    store.setSelection([edge.id])
+    expect(controller.keyDown(key('Enter'))).toBe(true)
+    expect(onEditRequest.mock.calls).toEqual([
+      [{ kind: 'node', id: a.id }],
+      [{ kind: 'edge', id: edge.id }]
+    ])
+
+    controller.setReadonly(true)
+    expect(controller.keyDown(key('Enter'))).toBe(false)
   })
 
   it('zooms and fits on request', () => {

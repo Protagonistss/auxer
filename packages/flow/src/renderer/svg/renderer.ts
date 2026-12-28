@@ -166,7 +166,7 @@ export class SvgRenderer implements FlowRenderer {
     this.#uid = `auxer-svg-${++nextInstanceId}`
 
     this.svg.textContent = ''
-    setAttrs(this.svg, { role: 'group', 'aria-label': 'Flow chart' })
+    setAttrs(this.svg, { 'aria-label': 'Flow chart' })
 
     const defs = el('defs')
     defs.append(
@@ -194,6 +194,11 @@ export class SvgRenderer implements FlowRenderer {
   }
 
   render(frame: FlowFrame): void {
+    // A static picture is one image with a summary; an interactive one is a group of buttons.
+    setAttrs(this.svg, {
+      role: frame.interactive ? 'group' : 'img',
+      'aria-label': frame.interactive ? 'Flow chart' : (frame.ariaLabel ?? 'Flow chart')
+    })
     if (frame.size.width !== this.#size.width || frame.size.height !== this.#size.height) {
       this.resize(frame.size, frame.dpr)
     }
@@ -423,7 +428,7 @@ export class SvgRenderer implements FlowRenderer {
 
       let pooled = this.#nodePool.get(node.id)
       if (!pooled) {
-        const group = el('g', { 'data-node-id': node.id, role: 'button' })
+        const group = el('g', { 'data-node-id': node.id })
         const shape = buildNodeShape(node, shapeKind)
         const label = el('text', {
           fill: this.#theme.label,
@@ -464,9 +469,15 @@ export class SvgRenderer implements FlowRenderer {
 
       setAttrs(pooled.group, {
         transform: `translate(${node.position.x} ${node.position.y})`,
-        opacity: hasFocus && !isFocused ? 0.35 : 1,
-        'aria-label': node.label
+        opacity: hasFocus && !isFocused ? 0.35 : 1
       })
+      // Inside an image the nodes are presentational, so they are neither buttons nor named.
+      if (frame.interactive) {
+        setAttrs(pooled.group, { role: 'button', 'aria-label': node.label })
+      } else {
+        pooled.group.removeAttribute('role')
+        pooled.group.removeAttribute('aria-label')
+      }
 
       this.#updateNodeShape(pooled.shape, node, shapeKind, isSelected, isHovered, zoom)
       this.#updateBadge(pooled.badge, node, showLabels, zoom)

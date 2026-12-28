@@ -108,4 +108,32 @@ describe('SvgRenderer', () => {
       [...svg.querySelectorAll(`[data-edge-id="${edgeId}"] path`)][1]?.getAttribute('stroke')
     expect(pathOf(invalid.id)).toBe('#ff0000')
   })
+
+  it('announces a static frame as one image and an interactive one as a group of buttons', () => {
+    const store = new FlowStore()
+    store.addNode({ id: 'a', type: 'step', label: '开始', position: { x: 40, y: 40 } })
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    const renderer = new SvgRenderer(svg, { nodeTypes: store.nodeTypes })
+    const view = {
+      size: { width: 800, height: 600 },
+      dpr: 1,
+      overlay: { connecting: null, marquee: null }
+    }
+
+    renderer.render(
+      buildFrame(store, { ...view, interactive: false, ariaLabel: 'State machine: 1 state' })
+    )
+    expect(svg.getAttribute('role')).toBe('img')
+    expect(svg.getAttribute('aria-label')).toBe('State machine: 1 state')
+    const group = svg.querySelector('[data-node-id="a"]')
+    expect(group?.getAttribute('role')).toBeNull()
+    expect(group?.getAttribute('aria-label')).toBeNull()
+
+    // The same renderer switches back once the frame becomes interactive again.
+    renderer.render(buildFrame(store, view))
+    expect(svg.getAttribute('role')).toBe('group')
+    expect(group?.getAttribute('role')).toBe('button')
+    expect(group?.getAttribute('aria-label')).toBe('开始')
+    renderer.dispose()
+  })
 })

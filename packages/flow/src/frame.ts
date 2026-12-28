@@ -19,6 +19,10 @@ export interface FrameView {
   focusNeighborhood?: boolean
   /** Whether resize handles should be drawn on a single selected node. Defaults to `true`. */
   showResizeHandles?: boolean
+  /** Whether the user can interact with the frame. A static picture is announced as one image. Defaults to `true`. */
+  interactive?: boolean
+  /** What assistive technology announces for a static frame. Ignored when the frame is interactive. */
+  ariaLabel?: string
 }
 
 export interface FrameStats {
@@ -46,6 +50,8 @@ export interface FlowFrame {
   /** Edges in the focused neighborhood (including multi-source sibling branches sharing a `groupId`). */
   focusedEdgeIds: ReadonlySet<string>
   showResizeHandles: boolean
+  interactive: boolean
+  ariaLabel?: string
   sceneVersion: number
   viewportVersion: number
   selectionVersion: number
@@ -148,6 +154,8 @@ export const buildFrame = (store: FlowStore, view: FrameView): FlowFrame => {
     focusedNodeIds,
     focusedEdgeIds,
     showResizeHandles: view.showResizeHandles ?? true,
+    interactive: view.interactive ?? true,
+    ariaLabel: view.ariaLabel,
     sceneVersion: store.sceneVersion,
     viewportVersion: store.viewportVersion,
     selectionVersion: store.selectionVersion,
