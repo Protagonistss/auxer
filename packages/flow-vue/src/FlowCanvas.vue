@@ -4,16 +4,29 @@ import {
   FlowController,
   screenToWorld,
   worldToScreen,
+  type Change,
   type EditTarget,
+  type FlowEdge,
   type FlowStore,
   type FrameStats,
+  type Hover,
   type KeyInfo,
   type Overlay,
   type PointerInfo,
-  type Size
+  type Size,
+  type Viewport
 } from '@auxer/flow'
 import { CanvasRenderer, SvgRenderer, type CanvasTheme, type FlowRenderer } from '@auxer/flow'
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from 'vue'
 
 import { useFlow } from './context'
 import { carriedNodeType, useDropTarget } from './dragAndDrop'
@@ -33,13 +46,46 @@ export type RendererFactory = (
   store: FlowStore
 ) => FlowRenderer
 
+/** What the user may do on the canvas. */
+export type InteractionMode =
+  /** Everything: hover, select, pan, zoom, drag, connect, resize, delete, drop. */
+  | 'edit'
+  /** Hover, select, pan and zoom; no edits. */
+  | 'select'
+  /** A static picture: no input handling, not focusable. */
+  | 'none'
+
+/** Who owns the viewport. */
+export type ViewportMode =
+  /** The user pans and zooms freely. */
+  | 'free'
+  /** The canvas keeps the content fitted to its size and ignores the wheel, so the page keeps scrolling. */
+  | 'fit'
+
+/** Imperative handle of a `FlowCanvas` instance, available through a template ref. */
+export interface FlowCanvasHandle {
+  fitView(): void
+  invalidate(): void
+  getController(): FlowController | null
+  /** Number of frames drawn so far; lets a benchmark check that idle time draws nothing. */
+  getFrameCount(): number
+  /** Size of the canvas in CSS pixels. */
+  getSize(): Size
+  /** CPU time of the most recently drawn frame. */
+  getLastFrameMs(): number
+}
+
 const props = withDefaults(
   defineProps<{
     store: FlowStore
     /** Rendering backend: high-throughput Canvas 2D or vector accessible SVG. Defaults to `'canvas'`. */
     backend?: RenderBackend
-    /** Disable user edits (dragging, resizing, connecting, deleting, dropping) while keeping pan/zoom/select. */
-    readonly?: boolean
+    /** Defaults to `'edit'`. */
+    interaction?: InteractionMode
+    /** Defaults to `'free'`. */
+    viewport?: ViewportMode
+    /** Open the built-in inline label editor on double-click. Defaults to `true`; turn it off to answer `editRequest` with your own editor. */
+    inlineEdit?: boolean
     /** Dim unrelated nodes/edges and highlight incident neighborhood on hover or selection. */
     focusNeighborhood?: boolean
     /** Enable smart alignment snapping & guide lines while dragging nodes. */
@@ -51,7 +97,9 @@ const props = withDefaults(
   }>(),
   {
     backend: 'canvas',
-    readonly: false,
+    interaction: 'edit',
+    viewport: 'free',
+    inlineEdit: true,
     focusNeighborhood: true,
     snap: true
   }
@@ -60,7 +108,17 @@ const props = withDefaults(
 const emit = defineEmits<{
   stats: [stats: CanvasStats]
   resize: [size: Size]
+  /** The selection changed; carries the ids of the selected nodes and edges. */
+  selectChange: [ids: readonly string[]]
+  hoverChange: [hover: Hover]
+  viewportChange: [viewport: Viewport]
+  /** The user connected two ports by dragging. The edge is already in the store. */
+  connect: [edge: FlowEdge]
+  /** The user double-clicked a node or edge. Only with `'edit'` interaction. */
+  editRequest: [target: EditTarget]
 }>()
+
+const editable = computed(() => props.interaction === 'edit')
 
 const flow = useFlow()
 const surface = useTemplateRef<HTMLDivElement>('surface')
@@ -93,7 +151,7 @@ let dpr = 1
  * --------------------------------------------------------------------------------------------- */
 
 const openInlineEditor = async (target: EditTarget) => {
-  if (props.readonly) return
+  if (!editable.value || !props.inlineEdit) return
   if (target.kind === 'node') {
     const node = props.store.getNode(target.id)
     if (!node) return
@@ -161,7 +219,7 @@ const render = () => {
     overlay: controller?.overlay ?? IDLE_OVERLAY,
     draggingIds: controller?.draggingIds,
     focusNeighborhood: props.focusNeighborhood,
-    showResizeHandles: !props.readonly
+    showResizeHandles: editable.value
   })
   renderer.render(frame)
   framesDrawn++
@@ -207,7 +265,16 @@ const measure = () => {
   size = { width: rect.width, height: rect.height }
   dpr = window.devicePixelRatio || 1
   emit('resize', { ...size })
+  fit()
   invalidate()
+}
+
+/** Fitted content never grows past 100%: like an image with `max-width: 100%`, it only shrinks. */
+const FIT_MAX_ZOOM = 1
+
+/** In `'fit'` mode the canvas owns the viewport, so it follows the content whenever the two drift apart. */
+const fit = () => {
+  if (props.viewport === 'fit') controller?.fitView(FIT_MAX_ZOOM)
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -237,7 +304,7 @@ const keyInfo = (event: KeyboardEvent): KeyInfo => ({
 
 const onPointerDown = (event: PointerEvent) => {
   const element = surface.value
-  if (!element || !controller) return
+  if (!element || !controller || props.interaction === 'none') return
   if (editing.value) commitInlineEditor()
   element.focus({ preventScroll: true })
   element.setPointerCapture(event.pointerId)
@@ -246,7 +313,7 @@ const onPointerDown = (event: PointerEvent) => {
 
 const onPointerMove = (event: PointerEvent) => {
   const element = surface.value
-  if (!element || !controller) return
+  if (!element || !controller || props.interaction === 'none') return
   const rect = element.getBoundingClientRect()
   const coalesced = event.getCoalescedEvents?.()
   const latest =
@@ -262,7 +329,7 @@ const onPointerUp = (event: PointerEvent) => {
 
 const onDoubleClick = (event: MouseEvent) => {
   const element = surface.value
-  if (!element || !controller) return
+  if (!element || !controller || props.interaction === 'none') return
   controller.doubleClick(pointerInfo(event, element.getBoundingClientRect()))
 }
 
@@ -283,12 +350,12 @@ const onWheel = (event: WheelEvent) => {
 }
 
 const onKeyDown = (event: KeyboardEvent) => {
-  if (editing.value) return
+  if (editing.value || props.interaction === 'none') return
   if (controller?.keyDown(keyInfo(event))) event.preventDefault()
 }
 
 const onKeyUp = (event: KeyboardEvent) => {
-  if (editing.value) return
+  if (editing.value || props.interaction === 'none') return
   if (controller?.keyUp(keyInfo(event))) event.preventDefault()
 }
 
@@ -299,7 +366,7 @@ const onBlur = () => controller?.cancelGesture()
  * --------------------------------------------------------------------------------------------- */
 
 useDropTarget(surface, {
-  canDrop: ({ source }) => !props.readonly && Boolean(carriedNodeType(source)),
+  canDrop: ({ source }) => editable.value && Boolean(carriedNodeType(source)),
   onDragEnter: () => {
     isDragOver.value = true
   },
@@ -308,7 +375,7 @@ useDropTarget(surface, {
   },
   onDrop: ({ source, location }) => {
     isDragOver.value = false
-    if (props.readonly) return
+    if (!editable.value) return
     const type = carriedNodeType(source)
     const element = surface.value
     if (!type || !element) return
@@ -338,6 +405,40 @@ useDropTarget(surface, {
  * --------------------------------------------------------------------------------------------- */
 
 let hostEl: HTMLDivElement | null = null
+let nodeCount = 0
+
+/** Store changes drive both repainting and the events the host can listen to. */
+const onStoreChange = (change: Change) => {
+  invalidate()
+  switch (change.type) {
+    case 'selection':
+      emit('selectChange', [...props.store.selection])
+      break
+    case 'hover':
+      emit('hoverChange', props.store.hover)
+      break
+    case 'viewport':
+      emit('viewportChange', { ...props.store.viewport })
+      break
+    case 'document':
+      nodeCount = props.store.nodes.size
+      fit()
+      break
+    case 'nodes':
+      // Only a changed set of nodes moves the bounds; dragging within it must not re-fit.
+      if (props.store.nodes.size !== nodeCount) {
+        nodeCount = props.store.nodes.size
+        fit()
+      }
+      break
+  }
+}
+
+const listenForWheel = (enabled: boolean) => {
+  if (!hostEl) return
+  if (enabled) hostEl.addEventListener('wheel', onWheel, { passive: false })
+  else hostEl.removeEventListener('wheel', onWheel)
+}
 
 const mount = () => {
   const container = surface.value
@@ -345,6 +446,7 @@ const mount = () => {
   if (!container || !target) return
 
   hostEl = container
+  nodeCount = props.store.nodes.size
   renderer = props.createRenderer
     ? props.createRenderer(target, props.store)
     : props.backend === 'svg'
@@ -363,21 +465,23 @@ const mount = () => {
       getSize: () => size,
       requestRender: invalidate,
       onEditRequest: (editTarget) => {
+        emit('editRequest', editTarget)
         void openInlineEditor(editTarget)
-      }
+      },
+      onConnect: (edge) => emit('connect', edge)
     },
-    { readonly: props.readonly, snap: props.snap }
+    { readonly: !editable.value, pan: props.viewport === 'free', snap: props.snap }
   )
   flow.controller.value = controller
 
-  unsubscribers.push(props.store.subscribe(invalidate))
+  unsubscribers.push(props.store.subscribe(onStoreChange))
   unsubscribers.push(
     controller.subscribe(() => {
       cursor.value = controller?.cursor ?? 'default'
     })
   )
 
-  container.addEventListener('wheel', onWheel, { passive: false })
+  listenForWheel(props.viewport === 'free')
   observer = new ResizeObserver(measure)
   observer.observe(container)
   window.addEventListener('resize', measure)
@@ -393,7 +497,7 @@ const teardown = () => {
   unsubscribers = []
   observer?.disconnect()
   observer = null
-  hostEl?.removeEventListener('wheel', onWheel)
+  listenForWheel(false)
   window.removeEventListener('resize', measure)
   window.removeEventListener('blur', onBlur)
   document.removeEventListener('visibilitychange', onBlur)
@@ -409,11 +513,20 @@ const teardown = () => {
 onMounted(mount)
 
 watch(
-  () => props.readonly,
-  (readonly) => {
-    controller?.setReadonly(readonly)
-    if (readonly) editing.value = null
+  () => props.interaction,
+  (interaction) => {
+    controller?.setReadonly(interaction !== 'edit')
+    if (interaction !== 'edit') editing.value = null
     invalidate()
+  }
+)
+
+watch(
+  () => props.viewport,
+  (viewport) => {
+    controller?.setPan(viewport === 'free')
+    listenForWheel(viewport === 'free')
+    fit()
   }
 )
 
@@ -442,26 +555,24 @@ watch(
 
 onBeforeUnmount(teardown)
 
-defineExpose({
-  fitView: () => controller?.fitView(),
+const handle: FlowCanvasHandle = {
+  fitView: () => controller?.fitView(props.viewport === 'fit' ? FIT_MAX_ZOOM : undefined),
   invalidate,
   getController: () => controller,
-  /** Number of frames drawn so far; lets a benchmark check that idle time draws nothing. */
   getFrameCount: () => framesDrawn,
-  /** Size of the canvas in CSS pixels. */
   getSize: () => ({ ...size }),
-  /** CPU time of the most recently drawn frame. */
   getLastFrameMs: () => lastFrame?.frameMs ?? 0
-})
+}
+defineExpose(handle)
 </script>
 
 <template>
   <div
     ref="surface"
     class="flow-surface"
-    :class="{ 'is-drop-target': isDragOver }"
+    :class="{ 'is-drop-target': isDragOver, 'is-static': interaction === 'none' }"
     :style="{ cursor }"
-    tabindex="0"
+    :tabindex="interaction === 'none' ? undefined : 0"
     aria-label="Flow chart canvas"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -505,6 +616,11 @@ defineExpose({
 
   &.is-drop-target {
     box-shadow: inset 0 0 0 2px rgb(24 160 88 / 60%);
+  }
+
+  // A static picture must not swallow touch scrolling.
+  &.is-static {
+    touch-action: auto;
   }
 }
 

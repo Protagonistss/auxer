@@ -1,8 +1,11 @@
 export {
   default as FlowCanvas,
   type CanvasStats,
+  type FlowCanvasHandle,
+  type InteractionMode,
   type RenderBackend,
-  type RendererFactory
+  type RendererFactory,
+  type ViewportMode
 } from './FlowCanvas.vue'
 export { default as FlowEditor } from './FlowEditor.vue'
 export { default as FlowHud } from './FlowHud.vue'

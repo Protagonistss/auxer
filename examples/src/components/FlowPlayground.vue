@@ -56,6 +56,7 @@ const topology = ref<RandomFlowTopology>('local')
 const backend = ref<RenderBackend>('canvas')
 const focusNeighborhood = ref(true)
 const readonly = ref(false)
+const fitToContainer = ref(false)
 const nodeCount = ref(0)
 const edgeCount = ref(0)
 const loadMs = ref(0)
@@ -195,6 +196,10 @@ onMounted(() => (isBench ? benchmark() : load(dataset.value)))
         只读
         <NSwitch v-model:value="readonly" size="small" :disabled="running" />
       </label>
+      <label class="playground__label">
+        自适应
+        <NSwitch v-model:value="fitToContainer" size="small" :disabled="running" />
+      </label>
       <NButton
         v-if="nodeCount <= 2000"
         size="small"
@@ -215,7 +220,8 @@ onMounted(() => (isBench ? benchmark() : load(dataset.value)))
         ref="editor"
         :store="store"
         :backend="backend"
-        :readonly="readonly"
+        :interaction="readonly ? 'select' : 'edit'"
+        :viewport="fitToContainer ? 'fit' : 'free'"
         :focus-neighborhood="focusNeighborhood"
         :minimap="!isBench"
       />

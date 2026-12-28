@@ -3,7 +3,12 @@ import type { FlowStore, Size } from '@auxer/flow'
 import { shallowRef, useTemplateRef } from 'vue'
 
 import { provideFlow } from './context'
-import FlowCanvas, { type CanvasStats, type RenderBackend } from './FlowCanvas.vue'
+import FlowCanvas, {
+  type CanvasStats,
+  type InteractionMode,
+  type RenderBackend,
+  type ViewportMode
+} from './FlowCanvas.vue'
 import FlowHud from './FlowHud.vue'
 import FlowMinimap from './FlowMinimap.vue'
 import FlowToolbar from './FlowToolbar.vue'
@@ -13,14 +18,18 @@ const props = withDefaults(
   defineProps<{
     store: FlowStore
     backend?: RenderBackend
-    readonly?: boolean
+    /** Defaults to `'edit'`. */
+    interaction?: InteractionMode
+    /** Defaults to `'free'`. */
+    viewport?: ViewportMode
     focusNeighborhood?: boolean
     snap?: boolean
     minimap?: boolean
   }>(),
   {
     backend: 'canvas',
-    readonly: false,
+    interaction: 'edit',
+    viewport: 'free',
     focusNeighborhood: true,
     snap: true,
     minimap: true
@@ -60,13 +69,14 @@ defineExpose({
   <div class="flow-editor">
     <FlowToolbar />
     <div class="flow-editor__body">
-      <NodePalette v-if="!readonly" />
+      <NodePalette v-if="interaction === 'edit'" />
       <div class="flow-editor__stage">
         <FlowCanvas
           ref="canvas"
           :store="store"
           :backend="backend"
-          :readonly="readonly"
+          :interaction="interaction"
+          :viewport="viewport"
           :focus-neighborhood="focusNeighborhood"
           :snap="snap"
           @stats="onStats"

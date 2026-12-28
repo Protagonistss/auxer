@@ -34,7 +34,9 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 | 小面板预览       | `select`    | `free`                          |
 | 编辑器           | `edit`      | `free`                          |
 
-状态：**目标**。今天的 `readonly` 一个布尔既关不掉滚轮缩放，也表达不了预览。
+状态：已有。`FlowCanvas` / `FlowEditor` 的 `interaction` 与 `viewport` props；内核对应 `ControllerOptions.readonly`（能否编辑）与 `ControllerOptions.pan`（能否平移）。
+
+`fit` 下的内容不超过 100%：像 `max-width: 100%` 的图片，只缩不放。画布尺寸或节点集合变化时重新 fit，节点拖动不会。
 
 ### 3. 外观：语义与皮肤分离
 
@@ -48,7 +50,7 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 `selectChange`、`hoverChange`、`connect`、`editRequest`、`viewportChange`。Vue 和将来的 React 绑定同名。命令式句柄类型固定为 `FlowCanvasHandle`（`fitView`、`getController` …）。
 
-状态：底层都能从 `FlowStore.subscribe` 的 `selection` / `hover` / `edges` 频道和 `ControllerHost.onEditRequest` 拿到；绑定层统一发出是**目标**。
+状态：已有。`FlowCanvas` 发出全部五个事件；`connect` 由内核的 `ControllerHost.onConnect` 钩子驱动，与 `onEditRequest` 同模式。`FlowCanvasHandle` 已导出。
 
 ### 5. 无障碍：SVG 后端就是无障碍路径
 
@@ -88,7 +90,7 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 按"解锁真实消费者"排序，而不是按功能。
 
 - [x] **M0 卫生**：绑定层只 peer `vue`；`pnpm boundaries`；本文。
-- [ ] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
+- [x] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
 - [ ] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
 - [ ] **M3 状态机适配**：`createStateMachineDocument(spec)`，用真实产品的规格做验证。
 - [ ] **M4 发布**：API 快照与布局快照进 CI；`@auxer/flow` 与 `@auxer/flow-vue` 首发。

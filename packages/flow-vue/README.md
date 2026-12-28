@@ -37,6 +37,36 @@ new node behind the selected one.
 - `useFlowStore()`, `useFlowController()`, `useViewport()`, `useSelection()`, `useHistory()`,
   `useCounts()` are reactive views on the store for your own panels.
 
+## Modes and events
+
+`FlowCanvas` and `FlowEditor` take two orthogonal props instead of a bag of booleans:
+
+- `interaction`: `'edit'` (default) does everything; `'select'` keeps hover, select, pan and zoom but
+  blocks edits; `'none'` is a static picture that ignores input and is not focusable.
+- `viewport`: `'free'` (default) lets the user pan and zoom; `'fit'` keeps the content fitted to the
+  canvas, leaves the wheel to the page and never scales past 100%, like an image with
+  `max-width: 100%`.
+
+A diagram embedded in a scrolling document is therefore one line:
+
+```vue
+<FlowCanvas :store="store" interaction="select" viewport="fit" backend="svg" />
+```
+
+Whatever the mode, the canvas reports what happens on it:
+
+| Event            | Payload                                                    |
+| ---------------- | ---------------------------------------------------------- |
+| `selectChange`   | ids of the selected nodes and edges                        |
+| `hoverChange`    | `{ kind: 'node' \| 'edge' \| 'port', … }` or `null`        |
+| `viewportChange` | the new `Viewport`                                         |
+| `connect`        | the `FlowEdge` the user just drew from one port to another |
+| `editRequest`    | the node or edge that was double-clicked (`'edit'` only)   |
+
+Set `:inline-edit="false"` to answer `editRequest` with your own editor instead of the built-in
+label input. A template ref yields a `FlowCanvasHandle` with `fitView()`, `getController()`,
+`getSize()` and friends.
+
 ## Binding another framework
 
 The engine is framework agnostic: subscribe to the store, convert your framework's events into the
