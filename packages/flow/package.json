@@ -1,6 +1,6 @@
 {
   "name": "@auxer/flow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Headless flow-chart engine: data model, transactional store, spatial index, auto-layout and Canvas/SVG renderers",
   "keywords": [
     "canvas",
