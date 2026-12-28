@@ -12,9 +12,26 @@ export interface DefaultLayoutStoreOptions extends ApplyLayoutOptions {
   options?: LayeredLayoutOptions
 }
 
-/** Length of the longest label line; 0 when the edge has no label at all. */
-const widestLine = (edge: FlowEdge): number =>
-  Math.max(edge.label?.length ?? 0, ...(edge.labelLines ?? []).map((line) => line.length))
+const estimateWidth = (text: string, fontSize: number): number => {
+  let ems = 0
+  for (const char of text) ems += (char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.6
+  return Math.ceil(ems * fontSize)
+}
+
+const estimateEdgeLabelWidth = (edge: FlowEdge): number | undefined => {
+  const titleW = edge.label ? estimateWidth(edge.label, 11) : 0
+  const detailW = (edge.labelLines ?? []).reduce(
+    (max, line) => Math.max(max, estimateWidth(line, 10)),
+    0
+  )
+  const width = Math.max(titleW, detailW)
+  return width > 0 ? Math.max(36, width + 18) : undefined
+}
+
+const estimateEdgeLabelHeight = (edge: FlowEdge): number | undefined => {
+  const lines = (edge.label ? 1 : 0) + (edge.labelLines?.length ?? 0)
+  return lines > 0 ? lines * 14 + 10 : undefined
+}
 
 export const extractLayoutGraph = (store: FlowStore) => {
   const nodes: LayoutNodeInput[] = Array.from(store.nodes.values(), (node) => ({
@@ -27,9 +44,8 @@ export const extractLayoutGraph = (store: FlowStore) => {
     source: edge.source.node,
     target: edge.target.node,
     groupId: edge.groupId,
-    // Detail lines can be longer than the action itself, so they widen the lane too.
-    labelWidth: widestLine(edge) * 8 + 24 || undefined,
-    labelHeight: edge.labelLines ? 22 + edge.labelLines.length * 14 : undefined
+    labelWidth: estimateEdgeLabelWidth(edge),
+    labelHeight: estimateEdgeLabelHeight(edge)
   }))
   return { nodes, edges }
 }

@@ -17,6 +17,7 @@ export {
   type SerializedLayoutResult
 } from './worker'
 export type {
+  CorridorSide,
   LayoutDirection,
   LayoutEdgeInput,
   LayoutEngine,

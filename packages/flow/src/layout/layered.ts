@@ -1,5 +1,7 @@
-import type { Point, Rect } from '../core'
+import type { Point } from '../core'
+import { CorridorAllocator } from './corridor'
 import type {
+  CorridorSide,
   LayoutDirection,
   LayoutEdgeInput,
   LayoutEngine,
@@ -19,7 +21,7 @@ export interface LayeredLayoutOptions {
   rankGap?: number
   /** Spacing between siblings within the same layer. Defaults to `48`. */
   nodeGap?: number
-  /** Spacing between outer feedback/convergence lanes. Defaults to `40`. */
+  /** Spacing between outer feedback/skip/convergence lanes. Defaults to `44`. */
   feedbackLaneGap?: number
   /** Outer margin around the graph. Defaults to `{ x: 32, y: 32 }`. */
   padding?: Point
@@ -27,11 +29,10 @@ export interface LayeredLayoutOptions {
 
 const DEFAULT_RANK_GAP = 96
 const DEFAULT_NODE_GAP = 48
-const DEFAULT_FEEDBACK_LANE_GAP = 40
+const DEFAULT_FEEDBACK_LANE_GAP = 44
 const DEFAULT_PADDING: Point = { x: 32, y: 32 }
 const DEFAULT_LABEL_WIDTH = 96
 const DEFAULT_LABEL_HEIGHT = 28
-const LABEL_PAD = 8
 
 interface PreparedGraph {
   nodeById: Map<string, LayoutNodeInput>
@@ -39,12 +40,6 @@ interface PreparedGraph {
   incoming: Map<string, LayoutEdgeInput[]>
   roots: string[]
 }
-
-const boxesOverlap = (a: Rect, b: Rect): boolean =>
-  a.x < b.x + b.width + LABEL_PAD &&
-  a.x + a.width + LABEL_PAD > b.x &&
-  a.y < b.y + b.height + LABEL_PAD &&
-  a.y + a.height + LABEL_PAD > b.y
 
 const prepare = (graph: LayoutGraph, rootIds?: readonly string[]): PreparedGraph => {
   const nodeById = new Map<string, LayoutNodeInput>()
@@ -256,6 +251,11 @@ const findMultiSourceGroups = (graph: LayoutGraph): Map<string, LayoutEdgeInput[
   return multi
 }
 
+interface RankSpan {
+  start: number
+  end: number
+}
+
 const place = (
   graph: LayoutGraph,
   prepared: PreparedGraph,
@@ -273,20 +273,41 @@ const place = (
   const positions = new Map<string, Point>()
   const waypoints = new Map<string, Point[]>()
   const junctions = new Map<string, Point>()
+  const skipEdges = new Set<string>()
+  const corridorSides = new Map<string, CorridorSide>()
   const multiGroups = findMultiSourceGroups(graph)
   const multiEdgeIds = new Set<string>()
   for (const list of multiGroups.values()) for (const edge of list) multiEdgeIds.add(edge.id)
 
-  // Compute adaptive gap between consecutive layers based on forward edge label widths.
+  // Identify forward edges that skip one or more intermediate ranks (or connect same-rank peers).
+  for (const edge of graph.edges) {
+    if (feedbackEdges.has(edge.id) || multiEdgeIds.has(edge.id)) continue
+    const fromRank = ranks.get(edge.source)
+    const toRank = ranks.get(edge.target)
+    if (
+      fromRank !== undefined &&
+      toRank !== undefined &&
+      (toRank > fromRank + 1 || toRank === fromRank)
+    ) {
+      skipEdges.add(edge.id)
+    }
+  }
+
+  // Adaptive gap between consecutive ranks: expand for label width in LR AND label height in TB.
   const gaps: number[] = Array.from({ length: Math.max(0, layers.length - 1) }, () => rankGap)
-  if (isLR) {
-    for (const edge of graph.edges) {
-      if (feedbackEdges.has(edge.id) || multiEdgeIds.has(edge.id) || !edge.labelWidth) continue
-      const fromRank = ranks.get(edge.source)
-      const toRank = ranks.get(edge.target)
-      if (fromRank !== undefined && toRank === fromRank + 1) {
-        gaps[fromRank] = Math.max(gaps[fromRank] ?? rankGap, edge.labelWidth + 32)
-      }
+  for (const edge of graph.edges) {
+    if (feedbackEdges.has(edge.id) || multiEdgeIds.has(edge.id) || skipEdges.has(edge.id)) continue
+    const fromRank = ranks.get(edge.source)
+    const toRank = ranks.get(edge.target)
+    if (fromRank !== undefined && toRank === fromRank + 1) {
+      const needed = isLR
+        ? edge.labelWidth
+          ? edge.labelWidth + 36
+          : 0
+        : edge.labelHeight
+          ? edge.labelHeight + 44
+          : 0
+      if (needed > 0) gaps[fromRank] = Math.max(gaps[fromRank] ?? rankGap, needed)
     }
   }
 
@@ -300,30 +321,54 @@ const place = (
     return max
   })
 
-  const layerCrossSize = layers.map((layer) => {
+  const layerCrossGap = layers.map((layer, rank) => {
+    if (isLR || layer.length <= 1 || rank === 0) return nodeGap
+    // In TB mode, fan-out edges into sibling nodes carry centered labels midway between ranks;
+    // ensure siblings sit far enough apart that adjacent branch labels never collide.
+    let maxLabelW = 0
+    for (const id of layer) {
+      for (const edge of prepared.incoming.get(id) ?? []) {
+        if (feedbackEdges.has(edge.id) || skipEdges.has(edge.id) || multiEdgeIds.has(edge.id))
+          continue
+        if (edge.labelWidth && edge.labelWidth > maxLabelW) maxLabelW = edge.labelWidth
+      }
+    }
+    return maxLabelW > 0 ? Math.max(nodeGap, Math.ceil(maxLabelW * 0.7)) : nodeGap
+  })
+
+  const layerCrossSize = layers.map((layer, rank) => {
     if (layer.length === 0) return 0
+    const gap = layerCrossGap[rank] ?? nodeGap
     let total = 0
     for (const id of layer) {
       const node = prepared.nodeById.get(id)
       if (!node) continue
       total += isLR ? node.height : node.width
     }
-    return total + nodeGap * (layer.length - 1)
+    return total + gap * (layer.length - 1)
   })
 
   let maxCross = 0
   for (const cross of layerCrossSize) if (cross > maxCross) maxCross = cross
+
+  const bodyCrossStart = isLR ? padding.y : padding.x
+  const bodyCrossEnd = bodyCrossStart + maxCross
+  const rankSpans: RankSpan[] = []
+  const layerOrder = new Map<string, { rank: number; index: number; length: number }>()
 
   let cursorPrimary = isLR ? padding.x : padding.y
   for (let rank = 0; rank < layers.length; rank++) {
     const layer = layers[rank] as string[]
     const primarySize = layerPrimarySize[rank] ?? 0
     const crossSize = layerCrossSize[rank] ?? 0
-    let cursorCross = (isLR ? padding.y : padding.x) + (maxCross - crossSize) / 2
+    rankSpans.push({ start: cursorPrimary, end: cursorPrimary + primarySize })
+    let cursorCross = bodyCrossStart + (maxCross - crossSize) / 2
 
-    for (const id of layer) {
+    for (let index = 0; index < layer.length; index++) {
+      const id = layer[index] as string
       const node = prepared.nodeById.get(id)
       if (!node) continue
+      layerOrder.set(id, { rank, index, length: layer.length })
       if (isLR) {
         positions.set(id, {
           x: cursorPrimary + (primarySize - node.width) / 2,
@@ -335,122 +380,247 @@ const place = (
           x: cursorCross,
           y: cursorPrimary + (primarySize - node.height) / 2
         })
-        cursorCross += node.width + nodeGap
+        cursorCross += node.width + (layerCrossGap[rank] ?? nodeGap)
       }
     }
 
     cursorPrimary += primarySize + (gaps[rank] ?? 0)
   }
 
-  // Outer routing corridor with 2D label collision avoidance for both multi-source groups and
-  // feedback edges. Each label picks the shallowest lane that does not overlap any prior label.
-  const bodyCrossEnd = (isLR ? padding.y : padding.x) + maxCross
-  const placedLabels: Rect[] = []
-  let maxLaneDepth = 0
-
-  const allocateLane = (centerAlongPrimary: number, labelW: number, labelH: number): number => {
-    for (let lane = 1; lane <= 64; lane++) {
-      const laneCoord = bodyCrossEnd + lane * feedbackLaneGap
-      const box: Rect = isLR
-        ? {
-            x: centerAlongPrimary - labelW / 2,
-            y: laneCoord - labelH / 2,
-            width: labelW,
-            height: labelH
-          }
-        : {
-            x: laneCoord - labelW / 2,
-            y: centerAlongPrimary - labelH / 2,
-            width: labelW,
-            height: labelH
-          }
-      if (!placedLabels.some((existing) => boxesOverlap(existing, box))) {
-        placedLabels.push(box)
-        if (lane > maxLaneDepth) maxLaneDepth = lane
-        return laneCoord
-      }
-    }
-    maxLaneDepth++
-    return bodyCrossEnd + maxLaneDepth * feedbackLaneGap
+  /** True when `nodeId` sits on the outer edge of its rank on `side` (no sibling blocks a straight exit). */
+  const isClearOnSide = (nodeId: string, side: CorridorSide): boolean => {
+    const info = layerOrder.get(nodeId)
+    if (!info || info.length <= 1) return true
+    return side === 'positive' ? info.index === info.length - 1 : info.index === 0
   }
 
-  // 1. Multi-source convergence groups: route every source branch into one shared junction point.
+  /** Safe primary-axis gap coordinate just before or after a node's rank for unobstructed lateral escapes. */
+  const gapAfterRank = (rank: number): number => {
+    const span = rankSpans[rank]
+    const next = rankSpans[rank + 1]
+    if (!span) return 0
+    return next ? (span.end + next.start) / 2 : span.end + rankGap * 0.4
+  }
+
+  const gapBeforeRank = (rank: number): number => {
+    const span = rankSpans[rank]
+    const prev = rankSpans[rank - 1]
+    if (!span) return 0
+    return prev ? (prev.end + span.start) / 2 : span.start - rankGap * 0.4
+  }
+
+  const nodePrimaryCenter = (id: string): number => {
+    const node = prepared.nodeById.get(id)
+    const pos = positions.get(id)
+    if (!node || !pos) return 0
+    return isLR ? pos.x + node.width / 2 : pos.y + node.height / 2
+  }
+
+  const nodeCrossCenter = (id: string): number => {
+    const node = prepared.nodeById.get(id)
+    const pos = positions.get(id)
+    if (!node || !pos) return 0
+    return isLR ? pos.y + node.height / 2 : pos.x + node.width / 2
+  }
+
+  const toPoint = (primary: number, cross: number): Point =>
+    isLR ? { x: primary, y: cross } : { x: cross, y: primary }
+
+  /**
+   * Build obstacle-free waypoints connecting `sourceId` to `targetId` via an outer corridor at
+   * `laneCoord` on `side`. If either endpoint is buried between siblings in its rank, route out
+   * through the adjacent inter-rank gap so the polyline never crosses a sibling node.
+   */
+  const buildCorridorWaypoints = (
+    sourceId: string,
+    targetId: string,
+    side: CorridorSide,
+    laneCoord: number,
+    isForward: boolean
+  ): Point[] => {
+    const srcRank = ranks.get(sourceId) ?? 0
+    const tgtRank = ranks.get(targetId) ?? 0
+    const srcPrimary = nodePrimaryCenter(sourceId)
+    const tgtPrimary = nodePrimaryCenter(targetId)
+    const srcClear = isClearOnSide(sourceId, side)
+    const tgtClear = isClearOnSide(targetId, side)
+
+    const points: Point[] = []
+    if (srcClear) {
+      points.push(toPoint(srcPrimary, laneCoord))
+    } else {
+      const escapeP = isForward ? gapAfterRank(srcRank) : gapAfterRank(srcRank)
+      points.push(toPoint(escapeP, nodeCrossCenter(sourceId)))
+      points.push(toPoint(escapeP, laneCoord))
+    }
+
+    if (tgtClear) {
+      points.push(toPoint(tgtPrimary, laneCoord))
+    } else {
+      const enterP = isForward ? gapBeforeRank(tgtRank) : gapBeforeRank(tgtRank)
+      points.push(toPoint(enterP, laneCoord))
+      points.push(toPoint(enterP, nodeCrossCenter(targetId)))
+    }
+    return points
+  }
+
+  const corridor = new CorridorAllocator(isLR, bodyCrossStart, bodyCrossEnd, feedbackLaneGap)
+
+  const pickCorridorSide = (
+    sourceId: string,
+    targetId: string,
+    preferred: CorridorSide
+  ): CorridorSide => {
+    const other: CorridorSide = preferred === 'positive' ? 'negative' : 'positive'
+    const prefClear = isClearOnSide(sourceId, preferred) && isClearOnSide(targetId, preferred)
+    const otherClear = isClearOnSide(sourceId, other) && isClearOnSide(targetId, other)
+    if (prefClear) return preferred
+    if (otherClear) return other
+    return preferred
+  }
+
+  // 1. Multi-source convergence groups.
   for (const groupEdges of multiGroups.values()) {
     const targetId = groupEdges[0]?.target as string
     const targetNode = prepared.nodeById.get(targetId)
     const targetPos = positions.get(targetId)
     if (!targetNode || !targetPos) continue
 
+    const targetRank = ranks.get(targetId) ?? 0
+    const allAdjacentForward = groupEdges.every(
+      (edge) => !feedbackEdges.has(edge.id) && (ranks.get(edge.source) ?? -2) === targetRank - 1
+    )
+
+    if (allAdjacentForward && targetRank > 0) {
+      // Adjacent forward fan-in: converge cleanly in the inter-rank gap right ahead of the target.
+      const gapP = gapBeforeRank(targetRank)
+      const junction = toPoint(gapP, nodeCrossCenter(targetId))
+      for (const edge of groupEdges) {
+        junctions.set(edge.id, junction)
+        waypoints.set(edge.id, [toPoint(gapP, nodeCrossCenter(edge.source))])
+      }
+      continue
+    }
+
+    // Cross-rank or feedback multi-source group: route through the positive outer corridor.
+    const side: CorridorSide = 'positive'
     const labelW = Math.max(DEFAULT_LABEL_WIDTH, ...groupEdges.map((e) => e.labelWidth ?? 0))
     const labelH = Math.max(DEFAULT_LABEL_HEIGHT, ...groupEdges.map((e) => e.labelHeight ?? 0))
-    const targetCenterPrimary = isLR
-      ? targetPos.x + targetNode.width / 2
-      : targetPos.y + targetNode.height / 2
-    const laneCoord = allocateLane(targetCenterPrimary, labelW, labelH)
-    const junction: Point = isLR
-      ? { x: targetCenterPrimary, y: laneCoord }
-      : { x: laneCoord, y: targetCenterPrimary }
+    const primaries = [
+      nodePrimaryCenter(targetId),
+      ...groupEdges.map((e) => nodePrimaryCenter(e.source))
+    ]
+    const spanMin = Math.min(...primaries)
+    const spanMax = Math.max(...primaries)
+    const targetPrimary = nodePrimaryCenter(targetId)
+    const { coord: laneCoord } = corridor.allocate(
+      side,
+      spanMin,
+      spanMax,
+      targetPrimary,
+      labelW,
+      labelH
+    )
+    const junction = toPoint(targetPrimary, laneCoord)
 
     for (const edge of groupEdges) {
-      const sourceNode = prepared.nodeById.get(edge.source)
-      const sourcePos = positions.get(edge.source)
-      if (!sourceNode || !sourcePos) continue
+      const srcRank = ranks.get(edge.source) ?? 0
+      const srcClear = isClearOnSide(edge.source, side)
+      corridorSides.set(edge.id, side)
       junctions.set(edge.id, junction)
-      waypoints.set(
-        edge.id,
-        isLR
-          ? [{ x: sourcePos.x + sourceNode.width / 2, y: laneCoord }]
-          : [{ x: laneCoord, y: sourcePos.y + sourceNode.height / 2 }]
-      )
+      if (srcClear) {
+        waypoints.set(edge.id, [toPoint(nodePrimaryCenter(edge.source), laneCoord)])
+      } else {
+        const escapeP = gapAfterRank(srcRank)
+        waypoints.set(edge.id, [
+          toPoint(escapeP, nodeCrossCenter(edge.source)),
+          toPoint(escapeP, laneCoord)
+        ])
+      }
     }
   }
 
-  // 2. Single feedback edges: route through outer lanes with label collision avoidance.
-  for (const edge of graph.edges) {
-    if (!feedbackEdges.has(edge.id) || multiEdgeIds.has(edge.id)) continue
-    const sourceNode = prepared.nodeById.get(edge.source)
-    const targetNode = prepared.nodeById.get(edge.target)
-    const sourcePos = positions.get(edge.source)
-    const targetPos = positions.get(edge.target)
-    if (!sourceNode || !targetNode || !sourcePos || !targetPos) continue
+  // 2. Collect all single outer-corridor edges (skip edges + feedback edges) and allocate shortest
+  //    spans first so inner/outer tracks nest like concentric arches with zero crossings.
+  interface CorridorEdgeTask {
+    edge: LayoutEdgeInput
+    isForward: boolean
+    side: CorridorSide
+    span: number
+    srcPrimary: number
+    tgtPrimary: number
+  }
 
-    const srcPrimary = isLR
-      ? sourcePos.x + sourceNode.width / 2
-      : sourcePos.y + sourceNode.height / 2
-    const tgtPrimary = isLR
-      ? targetPos.x + targetNode.width / 2
-      : targetPos.y + targetNode.height / 2
+  const tasks: CorridorEdgeTask[] = []
+  for (const edge of graph.edges) {
+    if (multiEdgeIds.has(edge.id)) continue
+    const isFeedback = feedbackEdges.has(edge.id)
+    const isSkip = skipEdges.has(edge.id)
+    if (!isFeedback && !isSkip) continue
+    if (!positions.has(edge.source) || !positions.has(edge.target)) continue
+
+    const srcPrimary = nodePrimaryCenter(edge.source)
+    const tgtPrimary = nodePrimaryCenter(edge.target)
+    const preferred: CorridorSide = isSkip ? 'negative' : 'positive'
+    const side = pickCorridorSide(edge.source, edge.target, preferred)
+    tasks.push({
+      edge,
+      isForward: isSkip,
+      side,
+      span: Math.abs(tgtPrimary - srcPrimary),
+      srcPrimary,
+      tgtPrimary
+    })
+  }
+
+  tasks.sort((a, b) => a.span - b.span || a.edge.id.localeCompare(b.edge.id))
+
+  for (const task of tasks) {
+    const { edge, isForward, side, srcPrimary, tgtPrimary } = task
     const midPrimary = (srcPrimary + tgtPrimary) / 2
-    const laneCoord = allocateLane(
+    const { coord: laneCoord } = corridor.allocate(
+      side,
+      srcPrimary,
+      tgtPrimary,
       midPrimary,
       edge.labelWidth ?? DEFAULT_LABEL_WIDTH,
       edge.labelHeight ?? DEFAULT_LABEL_HEIGHT
     )
-
+    corridorSides.set(edge.id, side)
     waypoints.set(
       edge.id,
-      isLR
-        ? [
-            { x: srcPrimary, y: laneCoord },
-            { x: tgtPrimary, y: laneCoord }
-          ]
-        : [
-            { x: laneCoord, y: srcPrimary },
-            { x: laneCoord, y: tgtPrimary }
-          ]
+      buildCorridorWaypoints(edge.source, edge.target, side, laneCoord, isForward)
     )
   }
 
-  const outerExtra = maxLaneDepth > 0 ? maxLaneDepth * feedbackLaneGap + feedbackLaneGap * 0.6 : 0
+  // Normalize coordinates if negative-side corridors pushed content below the initial padding.
+  const crossPadding = isLR ? padding.y : padding.x
+  const primaryPadding = isLR ? padding.x : padding.y
+  const shiftCross = corridor.minCross < crossPadding ? crossPadding - corridor.minCross : 0
+  if (shiftCross > 0) {
+    const shiftPoint = (point: Point): Point =>
+      isLR ? { x: point.x, y: point.y + shiftCross } : { x: point.x + shiftCross, y: point.y }
+    for (const [id, pos] of positions) positions.set(id, shiftPoint(pos))
+    for (const [id, pts] of waypoints) waypoints.set(id, pts.map(shiftPoint))
+    for (const [id, pt] of junctions) junctions.set(id, shiftPoint(pt))
+  }
+
+  let maxPrimary = cursorPrimary
+  for (const pts of waypoints.values()) {
+    for (const pt of pts) {
+      const p = isLR ? pt.x : pt.y
+      if (p > maxPrimary) maxPrimary = p
+    }
+  }
+  for (const pt of junctions.values()) {
+    const p = isLR ? pt.x : pt.y
+    if (p > maxPrimary) maxPrimary = p
+  }
+
+  const totalCross = corridor.maxCross + shiftCross + crossPadding
   const bounds = isLR
-    ? {
-        width: cursorPrimary + padding.x,
-        height: bodyCrossEnd + outerExtra + padding.y
-      }
-    : {
-        width: bodyCrossEnd + outerExtra + padding.x,
-        height: cursorPrimary + padding.y
-      }
+    ? { width: maxPrimary + primaryPadding, height: totalCross }
+    : { width: totalCross, height: maxPrimary + primaryPadding }
 
   return {
     direction,
@@ -458,6 +628,8 @@ const place = (
     waypoints,
     junctions,
     feedbackEdges,
+    skipEdges,
+    corridorSides,
     unreachable,
     bounds
   }
@@ -466,11 +638,11 @@ const place = (
 /**
  * Pure, DOM-free layered DAG / state-machine layout.
  *
- * - Detects cycle/feedback edges via DFS and routes them through outer lanes with 2D label
- *   collision avoidance.
+ * - Detects cycle/feedback edges via DFS and forward skip edges spanning multiple ranks.
+ * - Routes corridor edges with interval packing + 2D label collision avoidance (shortest spans
+ *   innermost for nested arch separation).
+ * - Adapts inter-rank spacing for edge labels in both `'LR'` (width) and `'TB'` (height).
  * - Converges multi-source edges sharing a `groupId` into one shared `junction` point.
- * - Assigns ranks by longest path from roots; unreachable nodes are grouped at the end.
- * - Reduces crossings with two-pass barycenter ordering.
  * - Supports a responsive `'LR'` to `'TB'` fallback when `autoSwitchWidth` is supplied.
  */
 export const computeLayeredLayout = (
@@ -490,6 +662,8 @@ export const computeLayeredLayout = (
       waypoints: new Map(),
       junctions: new Map(),
       feedbackEdges: new Set(),
+      skipEdges: new Set(),
+      corridorSides: new Map(),
       unreachable: [],
       bounds: { width: 0, height: 0 }
     }

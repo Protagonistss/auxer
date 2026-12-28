@@ -2,6 +2,7 @@ import { computeEdgeGeometry, type EdgeGeometry, type PortAnchor } from '../geom
 import { nodeRect, portAnchor } from '../geometry/node'
 import { EdgeRouterRegistry } from '../geometry/routers'
 import { createId } from '../id'
+import { expandRect, rectFromPoints } from '../math/rect'
 import { fitViewport, panViewport, zoomViewport } from '../math/viewport'
 import { NodeTypeRegistry } from '../node-types'
 import { SpatialHashGrid } from '../spatial/grid'
@@ -47,6 +48,8 @@ interface Transaction {
 interface HistoryEntry {
   actions: (() => void)[]
 }
+
+const MAX_OBSTACLE_NODES = 2000
 
 const CHANGE_ORDER: readonly ChangeType[] = [
   'document',
@@ -420,33 +423,83 @@ export class FlowStore {
     for (const edgeId of connected) this.#invalidateEdge(edgeId)
   }
 
-  #invalidatePortSiblings(endpoint: EdgeEndpoint): void {
+  #invalidatePortSiblings(endpoint: EdgeEndpoint, end: 'source' | 'target' = 'source'): void {
     const connected = this.#edgesByNode.get(endpoint.node)
     if (!connected) return
     for (const edgeId of connected) {
       const sibling = this.#edges.get(edgeId)
-      if (sibling && sameEndpoints(sibling.source, endpoint)) this.#invalidateEdge(edgeId)
+      if (sibling && sameEndpoints(sibling[end], endpoint)) this.#invalidateEdge(edgeId)
+    }
+  }
+
+  /** Invalidate nearby auto-routed edges when a node moves into or out of their path (small graphs only). */
+  #invalidateNearbyEdges(area: Rect, excludeNodeId: string): void {
+    if (this.#nodes.size > MAX_OBSTACLE_NODES || this.#edges.size === 0) return
+    const expanded = expandRect(area, 32)
+    const ids = this.#edgeIndex.query(expanded)
+    for (let index = 0; index < ids.length; index++) {
+      const edgeId = ids[index] as string
+      const edge = this.#edges.get(edgeId)
+      if (
+        !edge ||
+        edge.waypoints?.length ||
+        edge.junction ||
+        edge.source.node === excludeNodeId ||
+        edge.target.node === excludeNodeId
+      ) {
+        continue
+      }
+      this.#invalidateEdge(edgeId)
     }
   }
 
   /**
-   * Compute a centered lane offset for edges leaving the same source port (e.g. -0.5, +0.5 for two
-   * siblings) so parallel/fan-out edges never overlap on top of each other. Runs in O(out-degree).
+   * Compute a spatially ordered centered lane offset for edges sharing a `source` or `target` port
+   * so branches separate cleanly without crossing right outside the port. Runs in O(deg log deg).
    */
-  #laneOffset(edge: FlowEdge): number {
-    const connected = this.#edgesByNode.get(edge.source.node)
+  #portLaneOffset(edge: FlowEdge, end: 'source' | 'target'): number {
+    const endpoint = edge[end]
+    const otherEnd = end === 'source' ? 'target' : 'source'
+    const connected = this.#edgesByNode.get(endpoint.node)
     if (!connected || connected.size <= 1) return 0
 
-    let count = 0
-    let index = 0
+    const port = this.portDefinition(endpoint)
+    const sortByX = port ? port.direction === 'up' || port.direction === 'down' : true
+    const siblings: Array<{ id: string; coord: number }> = []
+
     for (const edgeId of connected) {
       const candidate = this.#edges.get(edgeId)
-      if (!candidate || !sameEndpoints(candidate.source, edge.source)) continue
-      if (edgeId === edge.id) index = count
-      count++
+      if (!candidate || !sameEndpoints(candidate[end], endpoint)) continue
+      const otherNode = this.#nodes.get(candidate[otherEnd].node)
+      const coord = otherNode
+        ? sortByX
+          ? otherNode.position.x + otherNode.width / 2
+          : otherNode.position.y + otherNode.height / 2
+        : 0
+      siblings.push({ id: edgeId, coord })
     }
-    if (count <= 1) return 0
-    return index - (count - 1) / 2
+    if (siblings.length <= 1) return 0
+    siblings.sort((a, b) => a.coord - b.coord || a.id.localeCompare(b.id))
+    const index = siblings.findIndex((item) => item.id === edge.id)
+    return index - (siblings.length - 1) / 2
+  }
+
+  #edgeObstacles(edge: FlowEdge, source: PortAnchor, target: PortAnchor): Rect[] | undefined {
+    if (this.#nodes.size > MAX_OBSTACLE_NODES || edge.waypoints?.length || edge.junction) {
+      return undefined
+    }
+    const queryBox = expandRect(rectFromPoints(source.point, target.point), 48)
+    const ids = this.#nodeIndex.query(queryBox)
+    if (ids.length === 0) return undefined
+
+    const obstacles: Rect[] = []
+    for (let index = 0; index < ids.length; index++) {
+      const id = ids[index] as string
+      if (id === edge.source.node || id === edge.target.node) continue
+      const node = this.#nodes.get(id)
+      if (node) obstacles.push(nodeRect(node))
+    }
+    return obstacles.length > 0 ? obstacles : undefined
   }
 
   #linkEdgeGroup(edgeId: string, groupId: string | undefined): void {
@@ -561,6 +614,7 @@ export class FlowStore {
       const node = this.#nodes.get(id)
       if (!node) return false
 
+      const previousBox = nodeRect(node)
       const previous: NodePatch = {}
       let changed = false
       let geometryChanged = false
@@ -645,8 +699,11 @@ export class FlowStore {
 
       if (!changed) return false
       if (geometryChanged) {
-        this.#nodeIndex.update(id, nodeRect(node))
+        const nextBox = nodeRect(node)
+        this.#nodeIndex.update(id, nextBox)
         this.#invalidateConnectedEdges(id)
+        this.#invalidateNearbyEdges(previousBox, id)
+        this.#invalidateNearbyEdges(nextBox, id)
         this.#contentBounds = null
       }
       this.#mark('nodes', id, structuralChanged)
@@ -744,7 +801,8 @@ export class FlowStore {
       this.#edges.set(edge.id, edge)
       this.#linkEdge(edge)
       this.#linkEdgeGroup(edge.id, edge.groupId)
-      this.#invalidatePortSiblings(edge.source)
+      this.#invalidatePortSiblings(edge.source, 'source')
+      this.#invalidatePortSiblings(edge.target, 'target')
       this.#mark('edges', edge.id)
       this.#recordInverse(() => {
         this.removeEdge(edge.id)
@@ -789,8 +847,8 @@ export class FlowStore {
           this.#edgesByNode.get(edge[end].node)?.delete(id)
           edge[end] = { ...next }
           this.#linkEdge(edge)
-          this.#invalidatePortSiblings(previous[end])
-          this.#invalidatePortSiblings(edge[end])
+          this.#invalidatePortSiblings(previous[end], end)
+          this.#invalidatePortSiblings(edge[end], end)
           changed = true
         }
       }
@@ -886,7 +944,8 @@ export class FlowStore {
     this.#edgeGeometry.delete(id)
     this.#dirtyEdgeIds.delete(id)
     this.#edgeIndex.remove(id)
-    this.#invalidatePortSiblings(edge.source)
+    this.#invalidatePortSiblings(edge.source, 'source')
+    this.#invalidatePortSiblings(edge.target, 'target')
     this.#dropFromSelectionAndHover(id)
     this.#mark('edges', id)
   }
@@ -1228,7 +1287,9 @@ export class FlowStore {
       label: edge.label,
       labelLines: edge.labelLines,
       accent: edge.accent,
-      laneOffset: this.#laneOffset(edge),
+      laneOffset: this.#portLaneOffset(edge, 'source'),
+      targetLaneOffset: this.#portLaneOffset(edge, 'target'),
+      obstacles: this.#edgeObstacles(edge, source, target),
       cornerRadius: edge.cornerRadius,
       routers: this.edgeRouters
     })

@@ -113,6 +113,32 @@ describe('computeEdgeGeometry', () => {
     expect(busA.kind).toBe('polyline')
     expect(busA.points[1]?.y).toBe(busB.points[1]?.y)
   })
+
+  it('detours orthogonal edges around blocking obstacle rectangles', () => {
+    const blocker = { x: 60, y: 120, width: 80, height: 60 }
+    const geo = computeEdgeGeometry(
+      'e',
+      'orthogonal',
+      anchor(100, 0, 'down'),
+      anchor(100, 300, 'up'),
+      {
+        obstacles: [blocker]
+      }
+    )
+
+    expect(geo.points.length).toBeGreaterThan(2)
+    // No segment interior should cut through the blocker box.
+    for (let index = 1; index < geo.points.length; index++) {
+      const a = geo.points[index - 1] as Point
+      const b = geo.points[index] as Point
+      expect(aligned(a, b)).toBe(true)
+      if (a.x === b.x && a.x > blocker.x && a.x < blocker.x + blocker.width) {
+        expect(
+          Math.max(a.y, b.y) <= blocker.y || Math.min(a.y, b.y) >= blocker.y + blocker.height
+        ).toBe(true)
+      }
+    }
+  })
 })
 
 describe('node geometry', () => {

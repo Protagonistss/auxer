@@ -1,7 +1,7 @@
 /* oxlint-disable unicorn/require-post-message-target-origin -- DedicatedWorkerGlobalScope/Worker.postMessage takes transferables, not targetOrigin */
 import type { Point, Size } from '../core'
 import { computeLayeredLayout, type LayeredLayoutOptions } from './layered'
-import type { LayoutDirection, LayoutGraph, LayoutResult } from './types'
+import type { CorridorSide, LayoutDirection, LayoutGraph, LayoutResult } from './types'
 
 export interface LayoutWorkerRequest {
   id: number
@@ -15,6 +15,8 @@ export interface SerializedLayoutResult {
   waypoints: Array<[string, Point[]]>
   junctions: Array<[string, Point]>
   feedbackEdges: string[]
+  skipEdges: string[]
+  corridorSides: Array<[string, CorridorSide]>
   unreachable: string[]
   bounds: Size
 }
@@ -31,6 +33,8 @@ export const serializeLayoutResult = (result: LayoutResult): SerializedLayoutRes
   waypoints: [...result.waypoints.entries()],
   junctions: [...result.junctions.entries()],
   feedbackEdges: [...result.feedbackEdges],
+  skipEdges: [...result.skipEdges],
+  corridorSides: [...result.corridorSides.entries()],
   unreachable: [...result.unreachable],
   bounds: { ...result.bounds }
 })
@@ -41,6 +45,8 @@ export const deserializeLayoutResult = (data: SerializedLayoutResult): LayoutRes
   waypoints: new Map(data.waypoints),
   junctions: new Map(data.junctions),
   feedbackEdges: new Set(data.feedbackEdges),
+  skipEdges: new Set(data.skipEdges ?? []),
+  corridorSides: new Map(data.corridorSides ?? []),
   unreachable: [...data.unreachable],
   bounds: { ...data.bounds }
 })

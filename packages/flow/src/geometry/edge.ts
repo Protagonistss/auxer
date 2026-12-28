@@ -55,6 +55,10 @@ export interface ComputeEdgeOptions {
   accent?: Accent
   /** Centered sibling offset (e.g. -0.5, +0.5) used to separate parallel or shared-port edges into distinct lanes. */
   laneOffset?: number
+  /** Centered sibling offset for fan-in edges converging on the same target port. */
+  targetLaneOffset?: number
+  /** Nearby obstacle node rectangles (excluding source and target) for local obstacle avoidance. */
+  obstacles?: readonly Rect[]
   cornerRadius?: number
   /** Optional router registry used to resolve `router` by name. Defaults to built-in routers. */
   routers?: EdgeRouterRegistry
@@ -86,6 +90,8 @@ export const computeEdgeGeometry = (
         source,
         target,
         laneOffset: options?.laneOffset ?? 0,
+        targetLaneOffset: options?.targetLaneOffset ?? 0,
+        obstacles: options?.obstacles,
         cornerRadius
       })
 

@@ -1,4 +1,4 @@
-import type { Point, PortDirection } from '../../types'
+import type { Point, PortDirection, Rect } from '../../types'
 
 export interface PortAnchor {
   point: Point
@@ -12,6 +12,10 @@ export interface EdgeRouteContext {
   target: PortAnchor
   /** Centered sibling offset (e.g. -0.5, +0.5) for parallel/fan-out lane separation. */
   laneOffset: number
+  /** Centered sibling offset for fan-in edges converging on the same target port. */
+  targetLaneOffset?: number
+  /** Nearby obstacle node rectangles (excluding source and target) for lightweight obstacle avoidance. */
+  obstacles?: readonly Rect[]
   /** Corner rounding radius in world units for polyline routes. */
   cornerRadius: number
 }

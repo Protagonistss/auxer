@@ -10,22 +10,29 @@ const cubicAt = (p0: number, p1: number, p2: number, p3: number, t: number): num
   return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
 }
 
-/** Smooth cubic bezier with lateral fanning when multiple sibling edges leave the same port. */
-export const bezierRouter: EdgeRouterFn = ({ source, target, laneOffset }) => {
+/** Smooth cubic bezier with spatially ordered fan-out and fan-in separation at both ends. */
+export const bezierRouter: EdgeRouterFn = ({
+  source,
+  target,
+  laneOffset,
+  targetLaneOffset = 0
+}) => {
   const start = source.point
   const end = target.point
   const distance = Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y))
   const lead = Math.min(240, Math.max(24, distance / 2))
-  const fan = laneOffset * FAN_OFFSET
-  const vertical = isVerticalDirection(source.direction)
+  const srcFan = laneOffset * FAN_OFFSET
+  const tgtFan = targetLaneOffset * FAN_OFFSET
+  const srcVertical = isVerticalDirection(source.direction)
+  const tgtVertical = isVerticalDirection(target.direction)
 
   const control1: Point = {
-    x: start.x + PORT_DIRECTIONS[source.direction].x * lead + (vertical ? fan : 0),
-    y: start.y + PORT_DIRECTIONS[source.direction].y * lead + (vertical ? 0 : fan)
+    x: start.x + PORT_DIRECTIONS[source.direction].x * lead + (srcVertical ? srcFan : 0),
+    y: start.y + PORT_DIRECTIONS[source.direction].y * lead + (srcVertical ? 0 : srcFan)
   }
   const control2: Point = {
-    x: end.x + PORT_DIRECTIONS[target.direction].x * lead + (vertical ? fan * 0.5 : 0),
-    y: end.y + PORT_DIRECTIONS[target.direction].y * lead + (vertical ? 0 : fan * 0.5)
+    x: end.x + PORT_DIRECTIONS[target.direction].x * lead + (tgtVertical ? tgtFan : 0),
+    y: end.y + PORT_DIRECTIONS[target.direction].y * lead + (tgtVertical ? 0 : tgtFan)
   }
 
   const points: Point[] = []

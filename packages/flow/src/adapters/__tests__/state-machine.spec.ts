@@ -110,7 +110,8 @@ describe('createStateMachine', () => {
     expect(nodeType.ports).toEqual([
       { id: 'in', x: 0, y: 0.5, direction: 'left' },
       { id: 'out', x: 1, y: 0.5, direction: 'right' },
-      { id: 'back', x: 0.5, y: 1, direction: 'down' }
+      { id: 'back', x: 0.5, y: 1, direction: 'down' },
+      { id: 'alt', x: 0.5, y: 0, direction: 'up' }
     ])
     expect(store.getEdge('transition-0-0')).toMatchObject({
       source: { node: '草稿', port: 'out' },
@@ -133,7 +134,8 @@ describe('createStateMachine', () => {
     expect(narrow.nodeType.ports).toEqual([
       { id: 'in', x: 0.5, y: 0, direction: 'up' },
       { id: 'out', x: 0.5, y: 1, direction: 'down' },
-      { id: 'back', x: 1, y: 0.5, direction: 'right' }
+      { id: 'back', x: 1, y: 0.5, direction: 'right' },
+      { id: 'alt', x: 0, y: 0.5, direction: 'left' }
     ])
     // Per-node ports follow TB without mutating the registry's default definition.
     expect(narrow.store.getNode('草稿')?.ports).toEqual(narrow.nodeType.ports)

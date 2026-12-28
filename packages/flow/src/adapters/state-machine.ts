@@ -73,18 +73,25 @@ const LABEL_SIZE = 13
 /** The LR layout is given up only when it would have to shrink below this. */
 const MIN_FIT_SCALE = 0.85
 
-/** Ports of a state for one direction: `in` and `out` along the flow, `back` where feedback loops leave and return. */
+/**
+ * Ports of a state for one direction:
+ * - `in` / `out`: main flow axis
+ * - `back`: positive outer corridor (bottom in LR, right in TB)
+ * - `alt`: negative outer corridor (top in LR, left in TB)
+ */
 export const statePorts = (direction: LayoutDirection): readonly PortDefinition[] =>
   direction === 'TB'
     ? [
         { id: 'in', x: 0.5, y: 0, direction: 'up' },
         { id: 'out', x: 0.5, y: 1, direction: 'down' },
-        { id: 'back', x: 1, y: 0.5, direction: 'right' }
+        { id: 'back', x: 1, y: 0.5, direction: 'right' },
+        { id: 'alt', x: 0, y: 0.5, direction: 'left' }
       ]
     : [
         { id: 'in', x: 0, y: 0.5, direction: 'left' },
         { id: 'out', x: 1, y: 0.5, direction: 'right' },
-        { id: 'back', x: 0.5, y: 1, direction: 'down' }
+        { id: 'back', x: 0.5, y: 1, direction: 'down' },
+        { id: 'alt', x: 0.5, y: 0, direction: 'up' }
       ]
 
 export const stateNodeType = (direction: LayoutDirection, label = 'State'): NodeTypeDefinition => ({
@@ -145,8 +152,9 @@ export const applyStateMachine = (
         source: { node: from, port: 'out' },
         target: { node: transition.to, port: 'in' },
         router: 'bezier',
-        label: label || undefined,
-        labelLines: lines,
+        // Multi-source branches converge on one junction: render the label once on the primary branch.
+        label: branch === 0 ? label || undefined : undefined,
+        labelLines: branch === 0 ? lines : undefined,
         groupId: `transition-${index}`,
         accent: transition.action.trim() ? undefined : 'danger'
       })
@@ -186,6 +194,13 @@ export const applyStateMachine = (
   const resolvedPorts = statePorts(layout.direction)
   const nodeType = stateNodeType(layout.direction, options.stateTypeLabel)
   const unreachable = new Set(layout.unreachable)
+  const isLR = layout.direction === 'LR'
+
+  const primaryCenterOf = (nodeId: string): number => {
+    const node = store.getNode(nodeId)
+    if (!node) return 0
+    return isLR ? node.position.x + node.width / 2 : node.position.y + node.height / 2
+  }
 
   store.transaction(
     () => {
@@ -215,16 +230,34 @@ export const applyStateMachine = (
         }
       }
 
-      // Feedback loops leave and return through the `back` ports and follow the layout's lanes.
-      for (const edgeId of layout.feedbackEdges) {
+      // Wire corridor-routed edges (feedback loops, skip edges, outer multi-source branches)
+      // through the matching side port (`back` on positive side, `alt` on negative side) whenever
+      // the corridor enters/leaves orthogonally at the node's center, avoiding any diagonal crossing.
+      for (const [edgeId, side] of layout.corridorSides) {
         const edge = store.getEdge(edgeId)
-        if (edge) {
-          store.updateEdge(edgeId, {
-            source: { node: edge.source.node, port: 'back' },
-            target: { node: edge.target.node, port: 'back' },
-            router: 'orthogonal'
-          })
-        }
+        if (!edge) continue
+        const sidePort = side === 'positive' ? 'back' : 'alt'
+        const pts = edge.waypoints ?? []
+        const first = pts[0]
+        const last = edge.junction ?? pts.at(-1)
+        const srcAligned =
+          first !== undefined &&
+          Math.abs((isLR ? first.x : first.y) - primaryCenterOf(edge.source.node)) < 1.5
+        const tgtAligned =
+          last !== undefined &&
+          Math.abs((isLR ? last.x : last.y) - primaryCenterOf(edge.target.node)) < 1.5
+
+        store.updateEdge(edgeId, {
+          source: { node: edge.source.node, port: srcAligned ? sidePort : edge.source.port },
+          target: { node: edge.target.node, port: tgtAligned ? sidePort : edge.target.port },
+          router: 'orthogonal'
+        })
+      }
+
+      // Adjacent multi-source convergence groups also use clean orthogonal routing into their junction.
+      for (const edgeId of layout.junctions.keys()) {
+        if (layout.corridorSides.has(edgeId)) continue
+        store.updateEdge(edgeId, { router: 'orthogonal' })
       }
     },
     { recordHistory: false }
