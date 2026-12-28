@@ -23,6 +23,7 @@
     "typecheck": "tsc -p tsconfig.node.json && pnpm -r run typecheck",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
+    "boundaries": "node scripts/check-boundaries.mjs",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "test": "vitest run",

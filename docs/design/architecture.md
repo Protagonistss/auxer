@@ -1,0 +1,94 @@
+# 架构准则
+
+Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定只做绑定，领域适配只做映射。
+
+一个库能被多个产品当作标准，靠的不是功能多，而是三件事：契约稳定、边界清晰、可验证。本文是这三件事的参考文本；每条规则都注明了由什么强制执行，没有强制手段的规则会标为"目标"。
+
+## 分层与依赖规则
+
+| 层      | 位置                                                         | 允许依赖                                                  | 禁止                       | 强制方式                                                                 |
+| ------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| L0 内核 | `packages/flow/src`，`layout/`、`renderer/`、`index.ts` 除外 | 零运行时依赖                                              | 接触 DOM；知道插件的存在   | `tsconfig.headless.json`（`lib: ES2023 + WebWorker`）、`pnpm boundaries` |
+| L1 插件 | `packages/flow/src/layout`、`packages/flow/src/renderer`     | 零运行时依赖；DOM 仅限 `renderer/`                        | 引用内核内部模块；互相引用 | `pnpm boundaries`：内核只能经 `core.ts` barrel 访问                      |
+| L2 绑定 | `packages/flow-vue`                                          | `vue`、`@auxer/flow`、`@atlaskit/pragmatic-drag-and-drop` | 任何 UI 组件库；第二家框架 | `pnpm boundaries`                                                        |
+| L3 适配 | 产品内，或 `@auxer/flow` 的 adapters                         | `@auxer/flow` 公开 API                                    | 把产品概念泄漏进内核       | 评审（暂无强制）                                                         |
+
+`@atlaskit/pragmatic-drag-and-drop` 是托盘拖放的运行时依赖，目前 `FlowCanvas` 也会带上它。改成按需引入之后从绑定层的允许列表里移除。
+
+## 契约
+
+### 1. 文档：`FlowDocument` 是唯一的交换格式
+
+- 纯 JSON、带 `version`。坐标可选：没有坐标时由 layout 派生——AI / MCP 写的规格就是这种情况。
+- `version` 是兼容性的单位。`version: 1` 冻结后只增不改。
+- 状态：格式已稳定。**目标**：`FlowStore.load()` 对坏文档（引用不存在的节点、端口、路由器）快速失败并说清楚，现在是无声接受。
+
+### 2. 交互：两条正交的轴，不是一堆布尔
+
+- `interaction: 'edit' | 'select' | 'none'`
+- `viewport: 'fit' | 'free'`
+
+| 场景             | interaction | viewport                        |
+| ---------------- | ----------- | ------------------------------- |
+| 阅读页里嵌一张图 | `select`    | `fit`（自适应容器，不劫持滚轮） |
+| 小面板预览       | `select`    | `free`                          |
+| 编辑器           | `edit`      | `free`                          |
+
+状态：**目标**。今天的 `readonly` 一个布尔既关不掉滚轮缩放，也表达不了预览。
+
+### 3. 外观：语义与皮肤分离
+
+- 节点携带 `type`（语义）和 `data`（领域负载）。`NodeTypeDefinition` 只提供**封闭的**几个视觉属性：`shape`、`stroke: solid | dashed`、`accent`、`badge`。
+- 两个渲染器必须渲染同一组语义（Canvas / SVG 平价）。不提供任意自绘，否则平价和标准都保不住。
+- 颜色、字号全部走 token：画布部分是 `CanvasTheme`，HTML 部分是 CSS 变量，目前只有 `--flow-accent`。绑定层不内置任何 UI 库样式。
+
+状态：`shape`、`CanvasTheme`、`--flow-accent` 已有；`stroke` / `accent` / `badge` 是**目标**。
+
+### 4. 事件：绑定无关、命名固定
+
+`selectChange`、`hoverChange`、`connect`、`editRequest`、`viewportChange`。Vue 和将来的 React 绑定同名。命令式句柄类型固定为 `FlowCanvasHandle`（`fitView`、`getController` …）。
+
+状态：底层都能从 `FlowStore.subscribe` 的 `selection` / `hover` / `edges` 频道和 `ControllerHost.onEditRequest` 拿到；绑定层统一发出是**目标**。
+
+### 5. 无障碍：SVG 后端就是无障碍路径
+
+- 阅读：`role="img"` + 摘要 aria-label。
+- 可交互：`role="group"`，节点 `role="button"` 具名；编辑态 roving tabindex、方向键在节点间移动、Enter 打开、Esc 收起。
+- HTML 部分的按钮、分组、分隔线用原生元素和 ARIA 角色，不依赖组件库的无障碍实现。
+
+状态：SVG 后端已有 `role` / `aria-label` / `data-node-id`；阅读态摘要与键盘导航是**目标**。
+
+## 质量保障
+
+| 保障           | 做法                                                                               | 状态               |
+| -------------- | ---------------------------------------------------------------------------------- | ------------------ |
+| 分层规则       | `pnpm boundaries`，CI 必跑                                                         | 已有               |
+| 内核无 DOM     | `tsc -p tsconfig.headless.json`，CI 必跑                                           | 已有               |
+| 布局确定性     | 同一输入 → 同一输出的快照测试；性质测试：节点不重叠、标签不压节点、bounds 包含全部 | 目标               |
+| 双后端平价     | 同一 `FlowFrame` 的 SVG 结构快照 + Canvas 冒烟                                     | 目标               |
+| API 不被悄悄改 | `tsc` 导出 `.d.ts` 到 `api/` 快照，CI 比对                                         | 目标               |
+| 版本           | `@auxer/*` 锁步发版，semver；`FlowDocument.version` 独立演进                       | 目标（首次发布起） |
+
+## 明确不做的
+
+每一条都写明"直到什么发生才做"，防止为了做而做。
+
+| 不做                       | 直到                                                  |
+| -------------------------- | ----------------------------------------------------- |
+| HTML 富节点层              | 有消费者需要在节点里放表单或图片                      |
+| React 绑定                 | 出现 React 宿主                                       |
+| JSON Schema / 运行时校验库 | 第二个产品要通过 MCP 写 `FlowDocument`                |
+| changesets                 | 开始公开发布                                          |
+| 自定义节点渲染器插件       | 封闭属性表达不了，且至少两个场景需要                  |
+| 导出图片、协同编辑         | 有明确需求                                            |
+| 第二个领域的包             | 该领域有真实消费者；两个领域出现重复代码时才抽 shared |
+
+## 路线
+
+按"解锁真实消费者"排序，而不是按功能。
+
+- [x] **M0 卫生**：绑定层只 peer `vue`；`pnpm boundaries`；本文。
+- [ ] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
+- [ ] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
+- [ ] **M3 状态机适配**：`createStateMachineDocument(spec)`，用真实产品的规格做验证。
+- [ ] **M4 发布**：API 快照与布局快照进 CI；`@auxer/flow` 与 `@auxer/flow-vue` 首发。

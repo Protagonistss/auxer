@@ -16,6 +16,9 @@ export default defineConfig({
     ]
   ],
   themeConfig: {
-    nav: [{ text: 'Guide', link: '/guide/' }]
+    nav: [
+      { text: 'Guide', link: '/guide/' },
+      { text: 'Architecture', link: '/design/architecture' }
+    ]
   }
 })

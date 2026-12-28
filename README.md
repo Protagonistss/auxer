@@ -14,10 +14,11 @@ Vue 3 bindings. It views and edits diagrams with tens of thousands of nodes smoo
 | [`docs`](./docs)                         | Documentation site (VitePress).                                                                                                                                                                                                                                                              |
 
 Auxer is framework-agnostic: the engine has no UI framework dependency, and `@auxer/flow-vue` is
-the only package that binds one. Both `@auxer/*` packages are private and resolve to their
-TypeScript source, so the playground and tests use them without a build step. New domains get a
-sibling package (`@auxer/<domain>`, plus `<domain>-<framework>` bindings); shared code is only
-extracted once two domains actually duplicate it.
+the only package that binds one — to Vue and nothing else, no component library. Both `@auxer/*`
+packages are private and resolve to their TypeScript source, so the playground and tests use them
+without a build step. New domains get a sibling package (`@auxer/<domain>`, plus `<domain>-<framework>`
+bindings); shared code is only extracted once two domains actually duplicate it. The layering rules
+and contracts live in [docs/design/architecture.md](./docs/design/architecture.md).
 
 ## Getting started
 
@@ -32,15 +33,16 @@ pnpm docs:dev    # documentation on http://localhost:3100
 
 ## Scripts
 
-| Command                             | What it does                                                   |
-| ----------------------------------- | -------------------------------------------------------------- |
-| `pnpm build`                        | Build the `@auxer/*` packages                                  |
-| `pnpm typecheck`                    | Type-check every workspace package                             |
-| `pnpm lint` / `pnpm lint:fix`       | Lint with oxlint (`@ithinku/oxlint-config`)                    |
-| `pnpm format` / `pnpm format:check` | Format with oxfmt (`@ithinku/oxfmt-config`)                    |
-| `pnpm test` / `pnpm test:watch`     | Run the Vitest suite                                           |
-| `pnpm coverage`                     | Vitest with V8 coverage                                        |
-| `pnpm --filter examples bench`      | Replay fixed gestures in headless Chrome and print frame times |
+| Command                             | What it does                                                                             |
+| ----------------------------------- | ---------------------------------------------------------------------------------------- |
+| `pnpm build`                        | Build the `@auxer/*` packages                                                            |
+| `pnpm typecheck`                    | Type-check every workspace package                                                       |
+| `pnpm lint` / `pnpm lint:fix`       | Lint with oxlint (`@ithinku/oxlint-config`)                                              |
+| `pnpm boundaries`                   | Check the layering rules of [docs/design/architecture.md](./docs/design/architecture.md) |
+| `pnpm format` / `pnpm format:check` | Format with oxfmt (`@ithinku/oxfmt-config`)                                              |
+| `pnpm test` / `pnpm test:watch`     | Run the Vitest suite                                                                     |
+| `pnpm coverage`                     | Vitest with V8 coverage                                                                  |
+| `pnpm --filter examples bench`      | Replay fixed gestures in headless Chrome and print frame times                           |
 
 ## Benchmark
 
