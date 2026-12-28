@@ -23,6 +23,10 @@
   <a href="https://github.com/Protagonistss/auxer/releases">Releases</a>
 </p>
 
+<p align="center">
+  <strong>English</strong> &nbsp;|&nbsp; <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
 ---
 
 ## Highlights
