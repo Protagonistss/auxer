@@ -94,6 +94,8 @@ export type EdgePatch = Partial<
   Pick<
     FlowEdge,
     | 'router'
+    | 'source'
+    | 'target'
     | 'label'
     | 'labelLines'
     | 'waypoints'
@@ -158,6 +160,9 @@ const sameAppearance = (a: NodeAppearance | undefined, b: NodeAppearance | undef
     a.stroke === b.stroke &&
     a.accent === b.accent &&
     a.badge === b.badge)
+
+const sameEndpoint = (a: EdgeEndpoint, b: EdgeEndpoint): boolean =>
+  a.node === b.node && a.port === b.port
 
 const cloneEdgeInput = (edge: FlowEdge): EdgeInput => {
   const copy: EdgeInput = {
@@ -727,6 +732,21 @@ export class FlowStore {
         if (patch.labelLines === undefined) delete edge.labelLines
         else edge.labelLines = [...patch.labelLines]
         changed = true
+      }
+      // Moving an end re-links the edge in the per-node index; the geometry follows on invalidate.
+      for (const end of ['source', 'target'] as const) {
+        const next = patch[end]
+        if (next && !sameEndpoint(next, edge[end])) {
+          if (!this.portDefinition(next)) {
+            throw new Error('FlowStore: both ends of an edge must name an existing port')
+          }
+          previous[end] = { ...edge[end] }
+          this.#edgesByNode.get(edge[end].node)?.delete(id)
+          edge[end] = { ...next }
+          this.#linkEdge(edge)
+          this.#invalidatePortSiblings(previous[end])
+          changed = true
+        }
       }
       if ('waypoints' in patch && !samePoints(patch.waypoints, edge.waypoints)) {
         previous.waypoints = clonePoints(edge.waypoints)

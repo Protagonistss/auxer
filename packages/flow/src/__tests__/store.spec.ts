@@ -379,3 +379,28 @@ describe('FlowStore appearance', () => {
     expect(restored.getNode(tagged.id)?.appearance?.badge).toBe('changed')
   })
 })
+
+describe('FlowStore edge ends', () => {
+  it('moves an edge end to another node or port, keeping the per-node index and the history right', () => {
+    const { store, a, b } = setup()
+    const c = store.addNodeAt('step', { x: 180, y: 500 })
+    const edge = store.addEdge({
+      source: { node: a.id, port: 'out' },
+      target: { node: b.id, port: 'in' }
+    })
+    store.clearHistory()
+
+    store.updateEdge(edge.id, { target: { node: c.id, port: 'in' } })
+
+    expect(store.getEdge(edge.id)?.target).toEqual({ node: c.id, port: 'in' })
+    expect(store.connectedEdges(c.id).map((item) => item.id)).toEqual([edge.id])
+    expect(store.connectedEdges(b.id)).toEqual([])
+    // Moving a node the edge is no longer attached to does not redraw this edge's geometry.
+    expect(() => store.updateEdge(edge.id, { source: { node: a.id, port: 'nope' } })).toThrow(
+      /existing port/
+    )
+    store.undo()
+    expect(store.getEdge(edge.id)?.target).toEqual({ node: b.id, port: 'in' })
+    expect(store.connectedEdges(b.id).map((item) => item.id)).toEqual([edge.id])
+  })
+})

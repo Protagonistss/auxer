@@ -9,6 +9,8 @@ const FLOW_SRC = 'packages/flow/src'
 const CORE_BARREL = `${FLOW_SRC}/core.ts`
 const FLOW_ENTRY = `${FLOW_SRC}/index.ts`
 const PLUGINS = [`${FLOW_SRC}/layout/`, `${FLOW_SRC}/renderer/`]
+const ADAPTERS = `${FLOW_SRC}/adapters/`
+const LAYOUT_BARREL = `${FLOW_SRC}/layout/index.ts`
 const EXTENSIONS = ['.ts', '.mts', '.vue']
 
 /** Each layer: which files it covers, which bare imports it may use (type-only imports count), and
@@ -19,11 +21,15 @@ const layers = [
     includes: (file) =>
       under(file, `${FLOW_SRC}/`) &&
       !PLUGINS.some((dir) => under(file, dir)) &&
+      !under(file, ADAPTERS) &&
       file !== FLOW_ENTRY,
     packages: [],
-    // The core knows nothing about the plugins or the entry that assembles them.
+    // The core knows nothing about the plugins, the adapters or the entry that assembles them.
     reaches: (_file, target) =>
-      !PLUGINS.some((dir) => under(target, dir)) && target !== FLOW_ENTRY && target !== CORE_BARREL
+      !PLUGINS.some((dir) => under(target, dir)) &&
+      !under(target, ADAPTERS) &&
+      target !== FLOW_ENTRY &&
+      target !== CORE_BARREL
   },
   {
     name: 'L1 plugins (layout, renderer)',
@@ -31,6 +37,16 @@ const layers = [
     packages: [],
     // Plugins see the core through its barrel only, and never each other.
     reaches: (file, target) => inSamePlugin(file, target) || target === CORE_BARREL
+  },
+  {
+    name: 'L1 adapters (state machine)',
+    includes: (file) => under(file, ADAPTERS),
+    packages: [],
+    // Adapters compose the core and the layout engine through their barrels.
+    reaches: (file, target) =>
+      (under(file, ADAPTERS) && under(target, ADAPTERS)) ||
+      target === CORE_BARREL ||
+      target === LAYOUT_BARREL
   },
   {
     name: 'L2 binding (flow-vue)',

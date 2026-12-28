@@ -72,6 +72,47 @@ const result = layoutStore(store, {
   - Typed request/response protocol with serialization helpers and automatic microtask fallback in
     non-Worker environments.
 
+## State machines
+
+Workbenches already keep state machines as data: an enum field's values are the states, one of them is
+initial, transitions may start from several states at once. Hand that data over as it is and get a
+laid-out store back — nothing is positioned by hand, and the direction follows the container.
+
+```ts
+import { applyStateMachine } from '@auxer/flow'
+
+const { store, layout, unreachable } = applyStateMachine(
+  store,
+  {
+    states: ['草稿', '待确认', '已确认', { value: 'dropped', label: '已废弃' }],
+    initial: '草稿',
+    transitions: [
+      { from: '草稿', to: '待确认', action: '提交' },
+      {
+        from: ['待确认', '已确认'],
+        to: '草稿',
+        action: '驳回',
+        roles: ['manager'],
+        visibleOn: '描述不完整'
+      }
+    ]
+  },
+  { roles: { manager: '项目经理' }, containerWidth }
+)
+```
+
+- States become nodes sized to their label; transitions become edges with the action as the label and
+  roles (joined with `、`) and the guard as detail lines. Branches of one transition share a group and
+  converge on one junction.
+- Forward edges leave `out` and enter `in`; feedback loops leave and return through `back` ports along
+  the layout's lanes.
+- The initial state gets `accent: 'primary'` and a badge, unreachable ones `stroke: 'dashed'`,
+  `accent: 'warning'` and a badge, a blank action `accent: 'danger'`. Badges can be renamed or hidden.
+- The LR layout is kept as long as it fits the container at 85% or larger; otherwise it switches to TB.
+- Malformed specs fail fast with a pointer to the offending entry.
+
+`createStateMachine(spec, options)` builds the same thing into a fresh store.
+
 ## Renderers
 
 `FlowRenderer` defines the backend contract (`resize`, `render`, `dispose`). Renderers turn a

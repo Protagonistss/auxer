@@ -6,12 +6,12 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 ## 分层与依赖规则
 
-| 层      | 位置                                                         | 允许依赖                                                  | 禁止                       | 强制方式                                                                 |
-| ------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| L0 内核 | `packages/flow/src`，`layout/`、`renderer/`、`index.ts` 除外 | 零运行时依赖                                              | 接触 DOM；知道插件的存在   | `tsconfig.headless.json`（`lib: ES2023 + WebWorker`）、`pnpm boundaries` |
-| L1 插件 | `packages/flow/src/layout`、`packages/flow/src/renderer`     | 零运行时依赖；DOM 仅限 `renderer/`                        | 引用内核内部模块；互相引用 | `pnpm boundaries`：内核只能经 `core.ts` barrel 访问                      |
-| L2 绑定 | `packages/flow-vue`                                          | `vue`、`@auxer/flow`、`@atlaskit/pragmatic-drag-and-drop` | 任何 UI 组件库；第二家框架 | `pnpm boundaries`                                                        |
-| L3 适配 | 产品内，或 `@auxer/flow` 的 adapters                         | `@auxer/flow` 公开 API                                    | 把产品概念泄漏进内核       | 评审（暂无强制）                                                         |
+| 层      | 位置                                                         | 允许依赖                                                  | 禁止                                       | 强制方式                                                                 |
+| ------- | ------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------ |
+| L0 内核 | `packages/flow/src`，`layout/`、`renderer/`、`index.ts` 除外 | 零运行时依赖                                              | 接触 DOM；知道插件的存在                   | `tsconfig.headless.json`（`lib: ES2023 + WebWorker`）、`pnpm boundaries` |
+| L1 插件 | `packages/flow/src/layout`、`packages/flow/src/renderer`     | 零运行时依赖；DOM 仅限 `renderer/`                        | 引用内核内部模块；互相引用                 | `pnpm boundaries`：内核只能经 `core.ts` barrel 访问                      |
+| L2 绑定 | `packages/flow-vue`                                          | `vue`、`@auxer/flow`、`@atlaskit/pragmatic-drag-and-drop` | 任何 UI 组件库；第二家框架                 | `pnpm boundaries`                                                        |
+| L3 适配 | `packages/flow/src/adapters`，或产品内                       | `@auxer/flow` 公开 API                                    | 把产品概念泄漏进内核；绕过 barrel 引用内核 | `pnpm boundaries`：只能经 `core.ts` 与 `layout/index.ts` 访问            |
 
 `@atlaskit/pragmatic-drag-and-drop` 是托盘拖放的运行时依赖，目前 `FlowCanvas` 也会带上它。改成按需引入之后从绑定层的允许列表里移除。
 
@@ -95,5 +95,5 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 - [x] **M0 卫生**：绑定层只 peer `vue`；`pnpm boundaries`；本文。
 - [x] **M1 阅读者**：两条轴、自适应、滚轮不劫持、五个事件。
 - [x] **M2 外观 + 无障碍**：`stroke` / `accent` / `badge` 双后端；阅读态摘要；键盘导航。
-- [ ] **M3 状态机适配**：`createStateMachineDocument(spec)`，用真实产品的规格做验证。
+- [x] **M3 状态机适配**：`createStateMachine(spec)` / `applyStateMachine(store, spec)`，用工作台的真实规格形状（`states` / `initial` / `transitions{ from | from[], to, action, roles, visibleOn }`）验证，与现有状态图设计稿逐项对照。
 - [ ] **M4 发布**：API 快照与布局快照进 CI；`@auxer/flow` 与 `@auxer/flow-vue` 首发。

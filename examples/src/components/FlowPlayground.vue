@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FlowStore, type EdgeRouter } from '@auxer/flow'
+import { FlowStore, applyStateMachine, type EdgeRouter } from '@auxer/flow'
 import { layoutStore } from '@auxer/flow'
 import { FlowEditor, type RenderBackend } from '@auxer/flow-vue'
 import {
@@ -11,17 +11,19 @@ import { NButton, NSelect, NSwitch } from 'naive-ui'
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
 
 import { runBenchmark } from '../benchmark'
+import { REQUIREMENT_SPEC, ROLES } from '../stateMachineSample'
 
 interface Dataset {
   label: string
   value: number
   layers?: number
   columns?: number
-  sample?: 'workflow'
+  sample?: 'workflow' | 'state-machine'
 }
 
 const DATASETS: Dataset[] = [
   { label: '流程示例 (10 节点)', value: 3, sample: 'workflow' },
+  { label: '状态机示例 (工作台规格)', value: 4, sample: 'state-machine' },
   { label: '1 千节点', value: 0, layers: 25, columns: 40 },
   { label: '1 万节点', value: 1, layers: 100, columns: 100 },
   { label: '5 万节点', value: 2, layers: 200, columns: 250 }
@@ -53,10 +55,11 @@ const store = new FlowStore()
 const dataset = ref(Number(params.get('dataset') ?? 0))
 const router = ref<EdgeRouter>(isBench ? 'bezier' : 'orthogonal')
 const topology = ref<RandomFlowTopology>('local')
-const backend = ref<RenderBackend>('canvas')
+// ?backend=svg&readonly=1&fit=1 open the reader preset directly, for sharing and visual checks.
+const backend = ref<RenderBackend>(params.get('backend') === 'svg' ? 'svg' : 'canvas')
 const focusNeighborhood = ref(true)
-const readonly = ref(false)
-const fitToContainer = ref(false)
+const readonly = ref(params.get('readonly') === '1')
+const fitToContainer = ref(params.get('fit') === '1')
 const nodeCount = ref(0)
 const edgeCount = ref(0)
 const loadMs = ref(0)
@@ -79,7 +82,13 @@ const load = async (index = dataset.value) => {
     backend.value = 'canvas'
   }
   const started = performance.now()
-  if (target.sample === 'workflow') {
+  if (target.sample === 'state-machine') {
+    // The workbench only hands over its own data; direction follows the canvas width.
+    applyStateMachine(store, REQUIREMENT_SPEC, {
+      roles: ROLES,
+      containerWidth: editor.value?.$el.clientWidth
+    })
+  } else if (target.sample === 'workflow') {
     store.load(createWorkflowSample(router.value))
   } else {
     store.load(

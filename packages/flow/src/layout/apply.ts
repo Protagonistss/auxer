@@ -1,4 +1,4 @@
-import type { ApplyLayoutOptions, FlowStore, Point } from '../core'
+import type { ApplyLayoutOptions, FlowEdge, FlowStore, Point } from '../core'
 import { layeredLayout, type LayeredLayoutOptions } from './layered'
 import type { LayoutEdgeInput, LayoutEngine, LayoutNodeInput, LayoutResult } from './types'
 
@@ -12,6 +12,10 @@ export interface DefaultLayoutStoreOptions extends ApplyLayoutOptions {
   options?: LayeredLayoutOptions
 }
 
+/** Length of the longest label line; 0 when the edge has no label at all. */
+const widestLine = (edge: FlowEdge): number =>
+  Math.max(edge.label?.length ?? 0, ...(edge.labelLines ?? []).map((line) => line.length))
+
 export const extractLayoutGraph = (store: FlowStore) => {
   const nodes: LayoutNodeInput[] = Array.from(store.nodes.values(), (node) => ({
     id: node.id,
@@ -23,7 +27,8 @@ export const extractLayoutGraph = (store: FlowStore) => {
     source: edge.source.node,
     target: edge.target.node,
     groupId: edge.groupId,
-    labelWidth: edge.label ? edge.label.length * 8 + 24 : undefined,
+    // Detail lines can be longer than the action itself, so they widen the lane too.
+    labelWidth: widestLine(edge) * 8 + 24 || undefined,
     labelHeight: edge.labelLines ? 22 + edge.labelLines.length * 14 : undefined
   }))
   return { nodes, edges }
