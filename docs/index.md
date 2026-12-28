@@ -28,7 +28,7 @@ features:
   - title: 轻量 Vue 3 绑定
     details: '@auxer/flow-vue 零 UI 组件库、零重型拖放依赖；FlowCanvas 可独立挂载，FlowEditor 完整透传事件、插槽、国际化与 CSS 变量。'
   - title: 面向标准发布的质量门禁
-    details: 全套 oxlint / oxfmt / 分层边界检查 / headless 类型校验 / API Extractor / publint + attw 包体检，确保每个发布版本可靠可用。
+    details: 全套 oxlint / oxfmt / 分层边界检查 / headless 类型校验 / publint + attw 包体检，确保每个发布版本可靠可用。
 ---
 
 <ClientOnly>

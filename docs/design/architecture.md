@@ -27,6 +27,5 @@ Auxer 是**图表的文档格式 + 无头引擎 + 渲染契约**。框架绑定�
 
 - **分层与零 DOM**：`pnpm boundaries` + `tsc -p tsconfig.headless.json`
 - **测试与双后端平价**：`pnpm test`（含布局性质测试、Canvas/SVG 文字平价测试、Vue 绑定测试）
-- **API 守卫**：`pnpm api:check`（`@microsoft/api-extractor` 校验 `@auxer/flow` 核心公开 API 报告）
 - **包发布体检**：`pnpm pkg:check`（`publint` + `@arethetypeswrong/cli` 校验打包 `.tgz` 的 `exports` 与 `.d.ts` 解析）
 - **版本与发布**：Changesets 锁步版本管理（`@auxer/flow` + `@auxer/flow-vue`）+ GitHub Actions 自动发布与 npm `--provenance`

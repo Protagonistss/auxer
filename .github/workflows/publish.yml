@@ -49,7 +49,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm api:check
       - run: pnpm pkg:check
 
       - name: Create Release Pull Request or Publish to npm

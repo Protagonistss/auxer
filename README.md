@@ -38,7 +38,6 @@ pnpm docs:dev    # documentation on http://localhost:3100
 | `pnpm format` / `pnpm format:check` | Format with oxfmt                                                      |
 | `pnpm boundaries`                   | Enforce layering rules in `scripts/check-boundaries.mjs`               |
 | `pnpm test` / `pnpm coverage`       | Run Vitest suite                                                       |
-| `pnpm api` / `pnpm api:check`       | Update / verify `@auxer/flow` API report (`api/`)                      |
 | `pnpm pkg:check`                    | Verify packed tarballs with `publint` and `@arethetypeswrong/cli`      |
 | `pnpm changeset`                    | Create a changeset for lockstep release versioning                     |
 | `pnpm release`                      | Build, verify and publish pending changesets                           |

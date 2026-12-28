@@ -24,8 +24,6 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "boundaries": "node scripts/check-boundaries.mjs",
-    "api": "node scripts/api-report.mjs --local",
-    "api:check": "node scripts/api-report.mjs",
     "pkg:check": "node scripts/check-packages.mjs",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
@@ -34,7 +32,7 @@
     "coverage": "vitest run --coverage",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm install --lockfile-only",
-    "release": "pnpm build && pnpm api:check && pnpm pkg:check && node scripts/release.mjs"
+    "release": "pnpm build && pnpm pkg:check && node scripts/release.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",

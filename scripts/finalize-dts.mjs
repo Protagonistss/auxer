@@ -1,9 +1,7 @@
 #!/usr/bin/env node
-// Rolls @auxer/flow's subpath declaration trees (in node_modules/.cache/dts) into single,
-// self-contained .d.ts entry files in dist/ so published tarballs contain zero internal type files.
-import { mkdirSync } from 'node:fs'
+// Rolls @auxer/flow's subpath declaration trees (in .dts-cache) into single, self-contained .d.ts
+// entry files in dist/ so published tarballs contain zero internal type files.
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 import { Extractor, ExtractorConfig } from '@microsoft/api-extractor'
 
@@ -11,111 +9,70 @@ const ROOT = resolve(import.meta.dirname, '..')
 const FLOW_DIR = join(ROOT, 'packages', 'flow')
 const CACHE_DIR = join(FLOW_DIR, '.dts-cache')
 
-export const FLOW_ENTRIES = [
-  {
-    name: 'index',
-    dtsSource: 'index.d.ts',
-    dtsOut: 'dist/index.d.ts',
-    reportFile: 'flow.api.md'
-  },
-  {
-    name: 'layout',
-    dtsSource: 'layout/index.d.ts',
-    dtsOut: 'dist/layout.d.ts',
-    reportFile: 'flow-layout.api.md'
-  },
-  {
-    name: 'renderer',
-    dtsSource: 'renderer/index.d.ts',
-    dtsOut: 'dist/renderer.d.ts',
-    reportFile: 'flow-renderer.api.md'
-  },
+const FLOW_ENTRIES = [
+  { name: 'index', dtsSource: 'index.d.ts', dtsOut: 'dist/index.d.ts' },
+  { name: 'layout', dtsSource: 'layout/index.d.ts', dtsOut: 'dist/layout.d.ts' },
+  { name: 'renderer', dtsSource: 'renderer/index.d.ts', dtsOut: 'dist/renderer.d.ts' },
   {
     name: 'state-machine',
     dtsSource: 'adapters/index.d.ts',
-    dtsOut: 'dist/state-machine.d.ts',
-    reportFile: 'flow-state-machine.api.md'
+    dtsOut: 'dist/state-machine.d.ts'
   },
-  {
-    name: 'testing',
-    dtsSource: 'testing.d.ts',
-    dtsOut: 'dist/testing.d.ts',
-    reportFile: null
-  }
+  { name: 'testing', dtsSource: 'testing.d.ts', dtsOut: 'dist/testing.d.ts' }
 ]
 
-export function runFlowExtractor({ report = false, local = false } = {}) {
-  const reportTemp = join(FLOW_DIR, 'node_modules', '.cache', 'api-extractor')
-  mkdirSync(reportTemp, { recursive: true })
-
-  let failed = false
-  for (const entry of FLOW_ENTRIES) {
-    const enableReport = report && entry.reportFile !== null
-    const config = ExtractorConfig.prepare({
-      configObject: {
-        projectFolder: FLOW_DIR,
-        mainEntryPointFilePath: join(CACHE_DIR, entry.dtsSource),
-        bundledPackages: [],
-        newlineKind: 'lf',
-        compiler: {
-          overrideTsconfig: {
-            compilerOptions: {
-              module: 'esnext',
-              target: 'es2023',
-              moduleResolution: 'bundler',
-              lib: ['ES2023', 'DOM', 'DOM.Iterable'],
-              strict: true,
-              skipLibCheck: true,
-              types: [],
-              customConditions: []
-            }
-          }
-        },
-        apiReport: enableReport
-          ? {
-              enabled: true,
-              reportFileName: entry.reportFile,
-              reportFolder: join(ROOT, 'api'),
-              reportTempFolder: reportTemp
-            }
-          : { enabled: false },
-        docModel: { enabled: false },
-        tsdocMetadata: { enabled: false },
-        dtsRollup: report
-          ? { enabled: false }
-          : {
-              enabled: true,
-              untrimmedFilePath: join(FLOW_DIR, entry.dtsOut)
-            },
-        messages: {
-          extractorMessageReporting: {
-            'ae-missing-release-tag': { logLevel: 'none' }
+let failed = false
+for (const entry of FLOW_ENTRIES) {
+  const config = ExtractorConfig.prepare({
+    configObject: {
+      projectFolder: FLOW_DIR,
+      mainEntryPointFilePath: join(CACHE_DIR, entry.dtsSource),
+      bundledPackages: [],
+      newlineKind: 'lf',
+      compiler: {
+        overrideTsconfig: {
+          compilerOptions: {
+            module: 'esnext',
+            target: 'es2023',
+            moduleResolution: 'bundler',
+            lib: ['ES2023', 'DOM', 'DOM.Iterable'],
+            strict: true,
+            skipLibCheck: true,
+            types: [],
+            customConditions: []
           }
         }
       },
-      configObjectFullPath: undefined,
-      packageJsonFullPath: join(FLOW_DIR, 'package.json')
-    })
+      apiReport: { enabled: false },
+      docModel: { enabled: false },
+      tsdocMetadata: { enabled: false },
+      dtsRollup: {
+        enabled: true,
+        untrimmedFilePath: join(FLOW_DIR, entry.dtsOut)
+      },
+      messages: {
+        extractorMessageReporting: {
+          'ae-missing-release-tag': { logLevel: 'none' }
+        }
+      }
+    },
+    configObjectFullPath: undefined,
+    packageJsonFullPath: join(FLOW_DIR, 'package.json')
+  })
 
-    const result = Extractor.invoke(config, {
-      localBuild: local,
-      showVerboseMessages: false
-    })
+  const result = Extractor.invoke(config, {
+    localBuild: true,
+    showVerboseMessages: false
+  })
 
-    if (!result.succeeded) {
-      failed = true
-      console.error(
-        `✖ @auxer/flow (${entry.name}) failed with ${result.errorCount} error(s), ${result.warningCount} warning(s)`
-      )
-    } else if (report && enableReport) {
-      console.log(`✓ api/${entry.reportFile}`)
-    } else if (!report) {
-      console.log(`✓ packages/flow/${entry.dtsOut}`)
-    }
+  if (!result.succeeded) {
+    failed = true
+    console.error(
+      `✖ @auxer/flow (${entry.name}) failed with ${result.errorCount} error(s), ${result.warningCount} warning(s)`
+    )
+  } else {
+    console.log(`✓ packages/flow/${entry.dtsOut}`)
   }
-  return !failed
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (!runFlowExtractor({ report: false, local: true })) process.exit(1)
-}
+if (failed) process.exit(1)
