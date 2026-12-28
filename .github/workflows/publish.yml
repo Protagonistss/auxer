@@ -58,6 +58,7 @@ jobs:
         with:
           version: pnpm version-packages
           publish: pnpm release
+          createGithubReleases: false
           title: 'chore(release): version packages'
           commit: 'chore(release): version packages'
         env:

@@ -34,7 +34,7 @@
     "coverage": "vitest run --coverage",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm install --lockfile-only",
-    "release": "pnpm build && pnpm api:check && pnpm pkg:check && changeset publish"
+    "release": "pnpm build && pnpm api:check && pnpm pkg:check && node scripts/release.mjs"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.6",
