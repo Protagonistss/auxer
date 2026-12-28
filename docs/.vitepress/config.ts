@@ -6,15 +6,7 @@ export default defineConfig({
   description: '无头流程图引擎、自动布局、Canvas 2D / SVG 双渲染器与轻量 Vue 3 绑定',
   head: [
     ['meta', { name: 'theme-color', content: '#18a058' }],
-    [
-      'link',
-      {
-        rel: 'alternate icon',
-        href: '/favicon.ico',
-        type: 'image/png',
-        sizes: '16x16'
-      }
-    ]
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }]
   ],
   vite: {
     resolve: {
@@ -30,6 +22,7 @@ export default defineConfig({
     }
   },
   themeConfig: {
+    logo: '/logo.svg',
     nav: [
       { text: '指南', link: '/guide/' },
       { text: 'Vue 绑定', link: '/guide/vue' },

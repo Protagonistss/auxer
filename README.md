@@ -1,6 +1,8 @@
 <p align="center">
-  <h1 align="center">Auxer</h1>
+  <img src="./docs/public/logo.svg" width="88" height="88" alt="Auxer" />
 </p>
+
+<h1 align="center">Auxer</h1>
 
 <p align="center">
   Framework-agnostic flow-chart engine for the web — zero-DOM headless core, auto-layout, dual Canvas 2D / SVG renderers, and lightweight Vue 3 bindings.

@@ -1,6 +1,8 @@
 <p align="center">
-  <h1 align="center">Auxer</h1>
+  <img src="./docs/public/logo.svg" width="88" height="88" alt="Auxer" />
 </p>
+
+<h1 align="center">Auxer</h1>
 
 <p align="center">
   面向 Web 的框架无关流程图引擎 —— 零 DOM 无头核心、自动布局、Canvas 2D / SVG 双渲染器与轻量 Vue 3 绑定。

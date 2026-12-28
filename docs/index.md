@@ -5,6 +5,9 @@ hero:
   name: Auxer
   text: 无头流程图引擎
   tagline: 零 DOM 核心、标准子路径分包、Canvas 2D / SVG 双渲染器、Worker 自动布局与轻量 Vue 3 绑定
+  image:
+    src: /logo.svg
+    alt: Auxer
   actions:
     - theme: brand
       text: 快速开始

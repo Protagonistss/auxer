@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="auxer-arch" x1="28" y1="22" x2="108" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="48%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+    <linearGradient id="auxer-node" x1="18" y1="54" x2="58" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2dd4bf" />
+      <stop offset="100%" stop-color="#0ea5e9" />
+    </linearGradient>
+    <mask id="auxer-cutout">
+      <rect width="128" height="128" fill="#ffffff" />
+      <circle cx="38" cy="79" r="8.5" fill="#000000" />
+      <circle cx="110" cy="95" r="10.5" fill="#000000" />
+    </mask>
+  </defs>
+  <g mask="url(#auxer-cutout)">
+    <path
+      d="M 44 62 C 47 32, 66 20, 84 26 C 102 32, 104 54, 92 75 C 83 90, 79 101, 91 105 C 99 107.5, 107 102, 110 95"
+      stroke="url(#auxer-arch)"
+      stroke-width="15"
+      stroke-linecap="round"
+    />
+    <circle cx="38" cy="79" r="19" fill="url(#auxer-node)" />
+  </g>
+  <circle cx="110" cy="95" r="7.5" fill="#10b981" />
+</svg>
